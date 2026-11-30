@@ -53,7 +53,10 @@ droplet-relax show-config examples/default.toml     # the complete effective con
 that differ only in `--set` options; `examples/slurm_contact_angle_sweep.sh`
 is a template. SLURM sends SIGTERM before the wall-time limit
 (`--signal=TERM@300`); `droplet-relax` then finishes the current iteration,
-writes the final frame and a checkpoint, and exits. Checkpoints are also
+writes the final frame and a checkpoint, and exits with status 0. A diverged
+relaxation exits with status 3 (the run file keeps the last valid state and a
+`diverged` event), so job scripts and SLURM's job state can tell it apart;
+a configuration error exits with 2. Checkpoints are also
 written every `output.checkpoint_every` iterations, so a killed run loses at
 most that many. Continue with
 

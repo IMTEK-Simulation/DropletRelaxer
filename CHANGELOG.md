@@ -31,3 +31,5 @@ bit-identically.
   its sparse factorization) once per remaining iteration until
   `solver.n_iterations`. It now ends with status `finished` and logs the
   convergence.
+- `droplet-relax run` and `restart` exit with status 3 when the relaxation
+  diverged (was 0), so job scripts and SLURM can detect it.

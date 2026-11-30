@@ -138,13 +138,20 @@ def test_driver_keeps_the_last_valid_state_on_divergence(tmp_path, backend):
         assert ck["iteration"] == 0 and np.isfinite(ck["verts"]).all()
 
 
-def test_cli_run_records_divergence_in_the_run_file(tmp_path):
+def test_cli_reports_divergence_in_run_file_and_exit_status(tmp_path):
     from DropletRelaxer import cli
     from DropletRelaxer.config import dumps
     from DropletRelaxer.io.reader import RunFile
 
     scen, out = tmp_path / "s.toml", tmp_path / "run.vtkhdf"
     scen.write_text(dumps(_diverging_cfg()))
-    cli.main(["run", str(scen), "-o", str(out), "--quiet"])
+    assert cli.main(["run", str(scen), "-o", str(out), "--quiet"]) == cli.EXIT_DIVERGED == 3
     with RunFile(str(out)) as rf:
         assert rf.status == "diverged"
+    # a restart from the last valid state diverges again: same exit status
+    assert cli.main(["restart", str(out), "--quiet"]) == 3
+    # ... while a sound run exits with 0
+    good = _diverging_cfg()
+    good.solver.learning_rate, good.solver.max_step_fraction = 0.25, 0.3
+    scen.write_text(dumps(good))
+    assert cli.main(["run", str(scen), "-o", str(tmp_path / "ok.vtkhdf"), "--quiet"]) == 0

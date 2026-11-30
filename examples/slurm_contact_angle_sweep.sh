@@ -4,6 +4,7 @@
 # limit; droplet-relax then finishes the iteration and writes a checkpoint,
 # so a run that did not finish can be continued with
 #     droplet-relax restart angle_<theta>.vtkhdf
+# A diverged relaxation exits with status 3, so SLURM marks that task FAILED.
 #
 #     sbatch examples/slurm_contact_angle_sweep.sh
 #

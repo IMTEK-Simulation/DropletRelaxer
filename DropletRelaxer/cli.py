@@ -8,6 +8,11 @@
 SIGTERM (sent by SLURM before a wall-time kill) and the first Ctrl-C end a
 run cleanly: the current iteration finishes, the final frame and the restart
 checkpoint are written. A second Ctrl-C aborts immediately.
+
+Exit status of `run` and `restart`: 0 when the run finished or was stopped
+(SIGTERM/Ctrl-C; continue it with `restart`), 3 when the relaxation diverged
+(the run file keeps the last valid state and the "diverged" event), 2 for a
+configuration error.
 """
 
 import argparse
@@ -20,7 +25,22 @@ from . import _fast
 from .config import ConfigError, dumps, load, loads
 from .console import ConsoleSink
 from .driver import Driver
-from .io.frame import StopRequest
+from .io.frame import NullSink, StopRequest
+
+EXIT_DIVERGED = 3
+
+
+class _EndStatus(NullSink):
+    """Remembers how the run ended (RunStatus.reason) for the exit status."""
+
+    reason = None
+
+    def finish(self, status):
+        self.reason = status.reason
+
+
+def _exit_status(end):
+    return EXIT_DIVERGED if end.reason == "diverged" else 0
 
 
 def install_signal_handlers(stop):
@@ -51,12 +71,14 @@ def cmd_run(args):
             raise SystemExit(f"{args.output} exists; use --force to overwrite it")
         writer = H5Writer(args.output, viewer_table=table.get("viewer"), command_line=sys.argv)
         sinks.append(writer)
+    end = _EndStatus()
+    sinks.append(end)
     stop = StopRequest()
     install_signal_handlers(stop)
     Driver(cfg, sinks=sinks, stop=stop).run()
     if writer is not None:
         print(f"Run written to {os.path.abspath(args.output)}")
-    return 0
+    return _exit_status(end)
 
 
 def cmd_restart(args):
@@ -70,10 +92,11 @@ def cmd_restart(args):
         raise SystemExit(f"{args.run} has no checkpoint to restart from")
     stop = StopRequest()
     install_signal_handlers(stop)
+    end = _EndStatus()
     sinks = [ConsoleSink(progress=not args.quiet and sys.stdout.isatty()),
-             H5Writer(args.run, viewer_table=viewer_table, command_line=sys.argv, append=True)]
+             H5Writer(args.run, viewer_table=viewer_table, command_line=sys.argv, append=True), end]
     Driver(cfg, sinks=sinks, stop=stop, restart=checkpoint).run()
-    return 0
+    return _exit_status(end)
 
 
 def cmd_info(args):
