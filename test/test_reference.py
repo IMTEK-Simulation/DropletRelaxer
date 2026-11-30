@@ -1,10 +1,20 @@
 """Regression guard: the reference scenarios of tools/reference_run.py must
 reproduce the recorded final state (test/reference/*.json).
 
-Scalars are compared with a tight relative tolerance. The SHA-256 of the final
-mesh is compared only when DROPLET_REFERENCE_HASH=1 is set, i.e. on the machine
-that recorded the reference: SuperLU/BLAS results can differ in the last bits
-across CPUs and builds, so bit identity is a same-machine check."""
+Two levels, because the runs are bit-for-bit deterministic only on one
+machine: SuperLU/BLAS results can differ in the last bits across CPUs and
+library versions, and such a difference can flip a discrete decision later in
+the run (when a remesh fires, in which iteration a quasi-static step counts as
+converged). The run then takes a different number of iterations to the same
+physical end state.
+
+- Default (any machine): the physical end state -- energy, area, volume,
+  contact radius, force on the sphere, number of quasi-static steps -- within
+  tolerances well below the physics (the quasi-static convergence criteria
+  are ~1e-5); iteration and remesh counts only as a coarse sanity check.
+- DROPLET_REFERENCE_HASH=1 (the machine that recorded the reference): exact
+  counts, scalars to 1e-10 and the SHA-256 of the final mesh."""
+import functools
 import json
 import os
 import sys
@@ -19,20 +29,43 @@ import reference_run  # noqa: E402
 
 pytestmark = pytest.mark.slow
 
+STRICT = os.environ.get("DROPLET_REFERENCE_HASH") == "1"
+
+# portable tolerances (relative): observed across machines so far <= 1e-4
+PORTABLE_RTOL = {"energy": 1e-4, "area": 1e-4, "volume": 1e-4, "contact_radius": 1e-3}
+PORTABLE_FORCE_RTOL = 1e-3          # relative to the largest force component
+PORTABLE_COUNT_RTOL = 0.25          # iterations and remeshes: coarse sanity check only
+
+
+@functools.cache
+def reference_result(name):
+    """The scenario's result on this machine (computed once per session)."""
+    return reference_run.run(name)
+
 
 @pytest.mark.parametrize("name", sorted(reference_run.SCENARIOS))
 def test_reference_run(name):
     with open(os.path.join(reference_run.REFERENCE_DIR, f"{name}.json")) as f:
         ref = json.load(f)
-    out = reference_run.run(name)
-    for key in ("iteration", "remeshes", "quasi_frames", "n_verts", "n_tris"):
-        assert out[key] == ref[key], key
-    for key in ("energy", "area", "volume", "contact_radius"):
-        np.testing.assert_allclose(out[key], ref[key], rtol=1e-10, err_msg=key)
-    if ref["force"] is not None:
-        np.testing.assert_allclose(out["force"], ref["force"], rtol=1e-8, atol=1e-10, err_msg="force")
-    if os.environ.get("DROPLET_REFERENCE_HASH") == "1":
+    out = reference_result(name)
+    assert out["quasi_frames"] == ref["quasi_frames"]
+    if STRICT:
+        for key in ("iteration", "remeshes", "n_verts", "n_tris"):
+            assert out[key] == ref[key], key
+        for key in ("energy", "area", "volume", "contact_radius"):
+            np.testing.assert_allclose(out[key], ref[key], rtol=1e-10, err_msg=key)
+        if ref["force"] is not None:
+            np.testing.assert_allclose(out["force"], ref["force"], rtol=1e-8, atol=1e-10, err_msg="force")
         assert out["sha256"] == ref["sha256"]
+        return
+    for key in ("iteration", "remeshes"):
+        assert abs(out[key] - ref[key]) <= PORTABLE_COUNT_RTOL * ref[key], key
+    for key, rtol in PORTABLE_RTOL.items():
+        np.testing.assert_allclose(out[key], ref[key], rtol=rtol, err_msg=key)
+    if ref["force"] is not None:
+        f_ref = np.asarray(ref["force"])
+        np.testing.assert_allclose(out["force"], f_ref, rtol=0,
+                                   atol=PORTABLE_FORCE_RTOL * np.abs(f_ref).max(), err_msg="force")
 
 
 def test_moving_sphere_backends_match_bit_for_bit(monkeypatch):
@@ -86,17 +119,21 @@ def test_moving_sphere_backends_match_bit_for_bit(monkeypatch):
 
 def test_quasistatic_restart_is_bit_identical(tmp_path):
     """The sphere scenario killed mid-run and restarted from its last
-    checkpoint ends in exactly the state of the uninterrupted run (quasi-static
-    controller state, remesh bookkeeping and mesh all restored)."""
+    checkpoint ends in exactly the state of the uninterrupted run on this
+    machine (quasi-static controller state, remesh bookkeeping and mesh all
+    restored)."""
     from DropletRelaxer.config import Config
     from DropletRelaxer.driver import Driver
     from DropletRelaxer.io import NullSink
     from DropletRelaxer.io.reader import RunFile
     from DropletRelaxer.io.writer import H5Writer
 
+    full = reference_result("sphere")
+    kill_at = int(0.8 * full["iteration"])
+
     class Kill(NullSink):
         def tick(self, i, progress, eta):
-            if i >= 17000:
+            if i >= kill_at:
                 raise KeyboardInterrupt
 
     cfg = Config()
@@ -110,15 +147,13 @@ def test_quasistatic_restart_is_bit_identical(tmp_path):
     with RunFile(path) as rf:
         ck = rf.checkpoint()
         cfg2, _ = rf.config()
-    assert 0 < ck["iteration"] < 17000
+    assert 0 < ck["iteration"] < kill_at
     res = Driver(cfg2, sinks=[H5Writer(path, append=True)], restart=ck).run()
-    with open(os.path.join(reference_run.REFERENCE_DIR, "sphere.json")) as f:
-        ref = json.load(f)
-    np.testing.assert_allclose(res["energy"], ref["energy"], rtol=1e-10)
-    assert res["iteration"] == ref["iteration"] and res["quasi_frames"] == ref["quasi_frames"]
-    if os.environ.get("DROPLET_REFERENCE_HASH") == "1":
-        import hashlib
-        h = hashlib.sha256()
-        h.update(np.ascontiguousarray(res["verts"], dtype=np.float64).tobytes())
-        h.update(np.ascontiguousarray(res["tris"], dtype=np.int64).tobytes())
-        assert h.hexdigest() == ref["sha256"]
+    assert res["iteration"] == full["iteration"] and res["quasi_frames"] == full["quasi_frames"]
+    assert res["energy"] == full["energy"]
+    assert res["force"] == full["force"]
+    import hashlib
+    h = hashlib.sha256()
+    h.update(np.ascontiguousarray(res["verts"], dtype=np.float64).tobytes())
+    h.update(np.ascontiguousarray(res["tris"], dtype=np.int64).tobytes())
+    assert h.hexdigest() == full["sha256"]
