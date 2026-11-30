@@ -106,3 +106,55 @@ def test_moderate_wetted_cap_does_not_count_as_wrapping(backend):
     out = list(relax(v, t, b, mask, SolverConfig(n_iterations=1), obstacle))
     assert [o[0] for o in out] == [0, 1]
     assert out[1][5] is not None   # a wetted contact loop exists
+
+
+# -- the driver around a divergence --------------------------------------------------
+
+
+def _diverging_cfg():
+    from test_driver import short_cfg
+    cfg = short_cfg(n_iterations=50)
+    cfg.mesh.remesh_enabled = False
+    cfg.solver.learning_rate = 1e9        # the first step throws the mesh far away
+    cfg.solver.max_step_fraction = 0.0
+    cfg.output.checkpoint_every = 10
+    return cfg
+
+
+def test_driver_keeps_the_last_valid_state_on_divergence(tmp_path, backend):
+    from DropletRelaxer.driver import Driver
+    from DropletRelaxer.io.reader import RunFile
+    from DropletRelaxer.io.writer import H5Writer
+    from test_driver import Recorder
+
+    path = tmp_path / "run.vtkhdf"
+    rec = Recorder()
+    res = Driver(_diverging_cfg(), sinks=[rec, H5Writer(str(path))]).run()
+
+    # the run ends cleanly with the start state (iteration 0) as the last valid one
+    assert rec.status.reason == "diverged" and rec.status.iteration == 0
+    assert res["iteration"] == 0 and np.isfinite(res["verts"]).all() and np.isfinite(res["energy"])
+    diverged = [e for e in rec.events if e.kind == "diverged"]
+    assert len(diverged) == 1 and diverged[0].iteration == 1
+    assert "coordinates exploded" in diverged[0].message
+    assert rec.frames[-1].iteration == 0 and np.isfinite(rec.frames[-1].verts).all()
+
+    # ... and the run file says so, with a usable restart point
+    with RunFile(str(path)) as rf:
+        assert rf.status == "diverged"
+        assert [e["kind"] for e in rf.events()] == ["diverged"]
+        assert all(np.isfinite(f.verts).all() for f in rf.frames())
+        ck = rf.checkpoint()
+        assert ck["iteration"] == 0 and np.isfinite(ck["verts"]).all()
+
+
+def test_cli_run_records_divergence_in_the_run_file(tmp_path):
+    from DropletRelaxer import cli
+    from DropletRelaxer.config import dumps
+    from DropletRelaxer.io.reader import RunFile
+
+    scen, out = tmp_path / "s.toml", tmp_path / "run.vtkhdf"
+    scen.write_text(dumps(_diverging_cfg()))
+    cli.main(["run", str(scen), "-o", str(out), "--quiet"])
+    with RunFile(str(out)) as rf:
+        assert rf.status == "diverged"
