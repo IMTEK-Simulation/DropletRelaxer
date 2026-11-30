@@ -5,7 +5,7 @@ plots is computed here (by the driver), not in the viewer."""
 import numpy as np
 
 from .anomaly import anomaly_wall_energy_and_grad
-from .energy import cross3
+from .energy import cross3, substrate_wall_energy_and_grad
 from .substrate import base_triangle_mask
 from .wetting import compute_wetted_set, patch_solid_angle, wetted_boundary_loop
 
@@ -17,9 +17,10 @@ def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None
 
     A_lv = liquid/vapor area (`A_lv`, as yielded by the solver: dome
     without the sphere-wetted facets), A_sl = area of the flat base on the
-    substrate, A_sphere = R^2 * solid angle of the wetted patch on the
-    sphere (only when the sphere is in contact; it vanishes for the default
-    sphere angle of 90 deg). Evaluated from the yielded state only, so it is
+    substrate (without a base mesh: the area enclosed by the contact line),
+    A_sphere = R^2 * solid angle of the wetted patch on the sphere (only
+    when the sphere is in contact; it vanishes for the default sphere
+    angle of 90 deg). Evaluated from the yielded state only, so it is
     exactly the energy the solver's gradient belongs to. `roughness`: the
     run's roughness.RoughnessField, or None."""
     g = cfg.solver.gamma_lv
@@ -33,6 +34,10 @@ def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None
             A_sl = -0.5 * cross3(verts[t[:, 1]] - verts[t[:, 0]],
                                  verts[t[:, 2]] - verts[t[:, 0]])[:, 2].sum()
             E -= kappa * g * A_sl
+        else:
+            # open dome (MeshConfig.base_mesh_enabled = False): the same Young
+            # term from the contact-line polygon, as in the solver
+            E += g * substrate_wall_energy_and_grad(verts, boundary_idx, kappa)[0]
     if getattr(cfg, "anomaly", None) is not None and cfg.anomaly.enabled:
         E += anomaly_wall_energy_and_grad(verts, boundary_idx, cfg.anomaly, g, kappa)[0]
     if roughness is not None:

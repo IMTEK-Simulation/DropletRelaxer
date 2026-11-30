@@ -22,3 +22,7 @@ bit-identically.
   references, built to PDF in CI.
 - `run.sh`, `run_tests.sh`, `main.py`, `requirements.txt` and the selftest are
   removed; tests run with plain `pytest`. VTK is no longer capped below 9.5.
+- Fix: with `mesh.base_mesh_enabled = false` the reported surface free energy
+  (frames, run summary, quasi-static `tol_energy` check) lacked the Young wall
+  term, so it did not depend on the contact angle. The solver's gradient was
+  always correct.
