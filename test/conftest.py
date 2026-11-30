@@ -50,3 +50,14 @@ def pytest_collection_modifyitems(config, items):
 @pytest.fixture
 def rng():
     return np.random.default_rng(12345)
+
+
+@pytest.fixture(params=["native", "numba"])
+def backend(request, monkeypatch):
+    """Runs the test once with the NumPy/SciPy kernels and once with Numba
+    (skipped without Numba)."""
+    from DropletRelaxer import _fast
+    if request.param == "numba" and not _fast.numba_available():
+        pytest.skip("requires Numba")
+    monkeypatch.setattr(_fast, "_native_requested", request.param == "native")
+    return request.param

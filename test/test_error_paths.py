@@ -4,20 +4,10 @@ plain-language reason and the per-term force sizes (solver.py)."""
 import numpy as np
 import pytest
 
-from DropletRelaxer import _fast
 from DropletRelaxer.config import ObstacleConfig, SolverConfig
 from DropletRelaxer.energy import volume_and_grad
 from DropletRelaxer.mesh import build_dof_mask, make_disk_cone, make_hemisphere
 from DropletRelaxer.solver import SolverDiverged, relax
-
-
-@pytest.fixture(params=["native", "numba"])
-def backend(request, monkeypatch):
-    """Runs the test once with the NumPy/SciPy kernels and once with Numba."""
-    if request.param == "numba" and not _fast.numba_available():
-        pytest.skip("requires Numba")
-    monkeypatch.setattr(_fast, "_native_requested", request.param == "native")
-    return request.param
 
 
 def _cone(n_rings=4):

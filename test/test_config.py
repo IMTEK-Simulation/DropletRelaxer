@@ -146,3 +146,51 @@ if mode == 'flag':
 raise SystemExit(main(args))
 '''
     subprocess.run([sys.executable, "-B", "-c", code, mode], check=True, timeout=30)
+
+
+def test_optional_fields_accept_none_and_numbers():
+    cfg, _ = loads("")
+    assert cfg.roughness.rms_height is None and cfg.roughness.q_cutoff is None
+    cfg, _ = loads("[roughness]\nrms_height = 2\nq_cutoff = 0.5\n")
+    assert cfg.roughness.rms_height == 2.0 and isinstance(cfg.roughness.rms_height, float)
+    assert loads(dumps(cfg))[0] == cfg
+    with pytest.raises(ConfigError, match="roughness.rms_height"):
+        loads("[roughness]\nrms_height = \"big\"\n")
+
+
+@pytest.mark.parametrize("text, where", [
+    ("[solver]\nlearning_rate = \"fast\"\n", "solver.learning_rate"),     # str for float
+    ("[solver]\nlearning_rate = true\n", "solver.learning_rate"),         # bool is not a number
+    ("[obstacle]\nenabled = 1\n", "obstacle.enabled"),                     # int for bool
+    ("[mesh]\nmesh_type = [1]\n", "mesh.mesh_type"),                       # list for str
+    ("[obstacle]\ncenter_start = 3\n", "obstacle.center_start"),           # scalar for tuple
+    ("[obstacle]\ncenter_start = [0, 0, \"z\"]\n", "obstacle.center_start[2]"),
+])
+def test_type_errors_name_the_offending_key(text, where):
+    with pytest.raises(ConfigError, match=where.replace("[", r"\[").replace("]", r"\]")):
+        loads(text)
+
+
+def test_invalid_toml_and_bad_overrides_are_config_errors():
+    with pytest.raises(ConfigError, match="invalid TOML"):
+        loads("[solver\n")
+    with pytest.raises(ConfigError, match="is not a table"):
+        loads("[solver]\nlearning_rate = 0.1\n", ["solver.learning_rate.x=1"])
+    with pytest.raises(ConfigError, match="not of the form"):
+        loads("", ["=3"])
+
+
+def test_load_reads_a_file_with_overrides(tmp_path):
+    from DropletRelaxer.config import load
+    p = tmp_path / "s.toml"
+    p.write_text("[solver]\ncontact_angle_deg = 60.0\n")
+    cfg, table = load(str(p), ["solver.learning_rate=0.1"])
+    assert cfg.solver.contact_angle_deg == 60.0 and cfg.solver.learning_rate == 0.1
+    assert table["solver"]["learning_rate"] == 0.1
+
+
+def test_dumps_refuses_values_toml_cannot_hold():
+    cfg = Config()
+    cfg.solver.learning_rate = {"not": "a number"}
+    with pytest.raises(ConfigError, match="cannot write"):
+        dumps(cfg)
