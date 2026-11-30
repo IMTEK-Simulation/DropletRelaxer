@@ -20,7 +20,8 @@ pytest                        # fast tests, solver + viewer (~20 s); viewer test
 pytest -m slow                # real relaxations incl. reference runs (~6 min)
 pytest -m ""                  # everything
 pytest test/test_force.py::test_force_equals_minus_energy_derivative   # a slow test named by node id runs
-DROPLET_REFERENCE_HASH=1 pytest -m slow test/test_reference.py      # also bit identity (same machine only)
+DROPLET_REFERENCE_HASH=1 pytest -m slow test/test_reference.py      # strict: exact counts + bit identity (recording machine only)
+python tools/characterize.py --record | --check   # local per-iteration bit-identity guard for refactors (.characterization/, not committed)
 python tools/reference_run.py # re-record test/reference/*.json -- only when numerics change on purpose, own commit
 pre-commit run --all-files    # flake8 (.flake8, max line 120)
 
@@ -50,6 +51,6 @@ Parameters are dataclasses in `DropletRelaxer/config.py` (`mesh`, `solver`, `obs
 
 ## Invariants worth preserving
 
-- Runs are bit-for-bit deterministic: no randomness in the physics loop (the roughness field is drawn once from `RoughnessConfig.seed`), no threading, every Python `set` holds plain integers. Attaching sinks (window, writer) must not change results; a restart from a checkpoint must equal the uninterrupted run. Tests check all three. Refactors must reproduce the reference runs (`test/test_reference.py`).
+- Runs are bit-for-bit deterministic: no randomness in the physics loop (the roughness field is drawn once from `RoughnessConfig.seed`), no threading, every Python `set` holds plain integers. Attaching sinks (window, writer) must not change results; a restart from a checkpoint must equal the uninterrupted run. Tests check all three. Refactors must reproduce the reference runs (`test/test_reference.py`) and pass `tools/characterize.py --check` against a recording made before the refactor.
 - A change to the numerics must update the corresponding chapter in `docs/` (the equation-to-code table in `docs/implementation/mapping.qmd` uses dotted names that `test/test_docs.py` imports).
 - `vtk` has no upper bound. The GLX "Could not find a decent config" crash seen with 9.7.1 is handled by disabling multisampling in `DropletViewer/scene.py:make_plotter`; keep that call.

@@ -105,7 +105,8 @@ viewer/            DropletViewer distribution (scene, live window, history slide
 examples/          scenario TOML files, SLURM job-array template
 docs/              Quarto book
 test/              solver tests (viewer tests in viewer/test/)
-tools/             reference_run.py: records the reference runs of test/test_reference.py
+tools/             reference_run.py: records the reference runs of test/test_reference.py;
+                   characterize.py: local per-iteration bit-identity check for refactors
 ```
 
 ## License
