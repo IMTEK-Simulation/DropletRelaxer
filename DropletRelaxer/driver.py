@@ -338,6 +338,7 @@ class Driver:
             (0, verts, A0, V0, None, None)
         tris_last, boundary_last, epoch_last = tris, boundary_idx, epoch
         end_kind = None
+        converged = False
 
         t_start = time.perf_counter()
         while start_iter < total_iters and not (quasi is not None and quasi.finished):
@@ -361,6 +362,13 @@ class Driver:
 
             if remesh_kind in ("diverged", "stopped"):
                 end_kind = remesh_kind
+                break
+            if remesh_kind is None and quasi is None and start_iter < total_iters:
+                # relax() returned before the budget without a remesh trigger:
+                # the gradient fell below solver.grad_tol. Without quasi-static
+                # stepping there is nothing left to do (another relax() would
+                # only yield the same converged state again).
+                converged = True
                 break
 
             if remesh_kind in ("split", "collapse", "contact_collapse"):
@@ -533,7 +541,9 @@ class Driver:
 
         rf = np.hypot(verts_final[boundary_last, 0], verts_final[boundary_last, 1]).mean()
         self._log(f"End:    {i} iterations in {elapsed:.2f}s"
-                  + (f"  (stopped: {self.stop.reason})" if end_kind == "stopped" else ""))
+                  + (f"  (stopped: {self.stop.reason})" if end_kind == "stopped" else "")
+                  + (f"  (converged: gradient norm below solver.grad_tol={cfg.solver.grad_tol:g})"
+                     if converged else ""))
         self._log(f"        Area Af={Af:.5f}  (decrease: {A0 - Af:.5f})")
         self._log(f"        Volume Vf={Vf:.5f}  (deviation: {abs(V0 - Vf):.2e})")
         self._log(f"        Contact radius rf={rf:.5f}  (target angle: {cfg.solver.contact_angle_deg:.1f} deg)")

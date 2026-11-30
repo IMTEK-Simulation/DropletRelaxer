@@ -42,8 +42,6 @@ def test_grad_tol_stops_a_real_relaxation_early():
     assert 0 < loose < tight < 6000
 
 
-@pytest.mark.xfail(strict=True, reason="driver restarts relax() for every remaining iteration after "
-                                       "convergence instead of ending the run (bug, see PR description)")
 def test_driver_ends_the_run_when_the_gradient_has_converged():
     from DropletRelaxer import driver as D
     from test_driver import Recorder, short_cfg

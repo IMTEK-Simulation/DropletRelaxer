@@ -26,3 +26,8 @@ bit-identically.
   (frames, run summary, quasi-static `tol_energy` check) lacked the Young wall
   term, so it did not depend on the contact angle. The solver's gradient was
   always correct.
+- Fix: a run without quasi-static stepping whose gradient fell below
+  `solver.grad_tol` did not end; the driver restarted the solver (and rebuilt
+  its sparse factorization) once per remaining iteration until
+  `solver.n_iterations`. It now ends with status `finished` and logs the
+  convergence.
