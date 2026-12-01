@@ -93,6 +93,7 @@ class DropletProblem:
     def __init__(self, verts0, tris, boundary_idx, solver_cfg, obstacle_cfg=None, V_target=None, *,
                  anomaly_cfg=None, roughness=None, native, topology=None):
         self.native = native
+        self.n_evaluations = 0     # calls of evaluate() (energy + gradient), for the work counters
         self.solver_cfg, self.obstacle_cfg = solver_cfg, obstacle_cfg
         self.anomaly_cfg, self.roughness = anomaly_cfg, roughness
         self.tris, self.boundary_idx = tris, boundary_idx
@@ -194,6 +195,7 @@ class DropletProblem:
         constrained directions (radial on wetted vertices, z on the contact
         line and the base). Raises SolverDiverged for a wrapping patch or a
         volume far off the target."""
+        self.n_evaluations += 1
         solver_cfg, obstacle_cfg = self.solver_cfg, self.obstacle_cfg
         anomaly_cfg, roughness = self.anomaly_cfg, self.roughness
         tris, boundary_idx, fast = self.tris, self.boundary_idx, self.fast

@@ -26,9 +26,11 @@ class SobolevPreconditioner:
             L = _fast.laplacian_fast(n, problem.edges)
         M = (sp.identity(n, format="csr") + alpha * L).tocsc()
         self._solve = spla.factorized(M)
+        self.n_solves = 0          # sparse solves so far, for the work counters
 
     def apply(self, g):
         """(I + alpha L)^-1 g for an (N, 3) array, all three columns in one solve."""
+        self.n_solves += 1
         return self._solve(np.ascontiguousarray(g))
 
 
@@ -36,7 +38,7 @@ class IdentityPreconditioner:
     """No preconditioning: the search direction is the gradient itself."""
 
     def __init__(self, problem=None):
-        pass
+        self.n_solves = 0          # never solves anything
 
     def apply(self, g):
         """A C-contiguous copy of g (the stepper may modify it in place)."""

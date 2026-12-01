@@ -78,7 +78,11 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
 
     `diag` (optional dict): after every iteration `diag["force"]` holds the
     force the liquid exerts on the sphere (3-vector, same units as the energy
-    gradient), see the "force on the sphere" comment in the loop."""
+    gradient), see the "force on the sphere" comment in the loop. The work
+    counters diag["evaluations"] (energy + gradient evaluations) and
+    diag["precond_solves"] (sparse preconditioner solves) are increased by
+    what this call does, so a dict kept across relax() calls holds the totals
+    of the run."""
 
     if verts0.dtype != np.float64 and not _fast.use_native_kernels():
         # Keep NumPy promotion rules, including the out-of-place position update.
@@ -94,6 +98,12 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
     stepper = make_stepper(problem, solver_cfg)
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter
     n_iters = max(solver_cfg.n_iterations, 1)
+    work0 = (0, 0) if diag is None else (diag.get("evaluations", 0), diag.get("precond_solves", 0))
+
+    def count_work():
+        if diag is not None:
+            diag["evaluations"] = work0[0] + problem.n_evaluations
+            diag["precond_solves"] = work0[1] + stepper.precond.n_solves
 
     verts = verts0.copy()
     if problem.has_base:
@@ -117,6 +127,7 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
 
         # -- energy gradient of the current state
         ev = problem.evaluate(verts, sphere_center, i)
+        count_work()
         if diag is not None:
             diag["force"] = ev.F_sphere.copy()
         state = (ev.A, ev.V, sphere_center, ev.wetted_loop)
@@ -133,6 +144,7 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
 
         # -- step, then constraints and mesh maintenance
         verts, step_max = stepper.step(verts, ev)
+        count_work()
         verts, moved = problem.post_step(verts, i, ev, sphere_center)
         if moved:
             stepper.reset()

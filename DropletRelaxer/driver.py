@@ -51,6 +51,9 @@ class Driver:
         self.stop = stop if stop is not None else StopRequest()
         self._n_frames = 0
         self._last_frame_iter = None
+        # solver diagnostics shared by all relax() calls of the run: the force
+        # on the sphere and the work counters (evaluations, precond_solves)
+        self.diag = {"evaluations": 0, "precond_solves": 0}
         self._table = []          # small per-frame records for the quasi-static console table
         self._topo_cache = {}     # epoch -> read-only (tris, boundary_idx)
         self.roughness_field = None
@@ -116,6 +119,7 @@ class Driver:
                 "epoch": self.epoch, "split_count": self.split_count,
                 "collapse_exhausted": self.collapse_exhausted, "cc_block_until": self.cc_block_until,
                 "n_frames": self._n_frames, "last_frame_iter": self._last_frame_iter, "quasi": qstate,
+                "evaluations": int(self.diag["evaluations"]), "precond_solves": int(self.diag["precond_solves"]),
             },
         }
         for s in self.sinks:
@@ -322,6 +326,9 @@ class Driver:
             self.epoch, self.split_count = int(sc["epoch"]), int(sc["split_count"])
             self.collapse_exhausted, self.cc_block_until = bool(sc["collapse_exhausted"]), int(sc["cc_block_until"])
             self._n_frames, self._last_frame_iter = int(sc["n_frames"]), sc["last_frame_iter"]
+            # work counters (absent in run files written before they existed)
+            self.diag["evaluations"] = int(sc.get("evaluations", 0))
+            self.diag["precond_solves"] = int(sc.get("precond_solves", 0))
             if quasi is not None:
                 quasi.set_state(sc["quasi"], ck.get("quasi_ckpt_verts"))
             self.run_info.start_iteration = start_iter
@@ -332,7 +339,7 @@ class Driver:
             s.start(self.run_info)
 
         epoch = self.epoch
-        diag = {}
+        diag = self.diag
         t0 = time.perf_counter()
         last = (start_iter, verts, None, None, None, None) if self.restart is not None else \
             (0, verts, A0, V0, None, None)
@@ -547,6 +554,9 @@ class Driver:
         self._log(f"        Area Af={Af:.5f}  (decrease: {A0 - Af:.5f})")
         self._log(f"        Volume Vf={Vf:.5f}  (deviation: {abs(V0 - Vf):.2e})")
         self._log(f"        Contact radius rf={rf:.5f}  (target angle: {cfg.solver.contact_angle_deg:.1f} deg)")
+        self._log(f"        Solver work: {diag['evaluations']} energy/gradient evaluations, "
+                  f"{diag['precond_solves']} preconditioner solves "
+                  f"(method {cfg.solver.method}, preconditioner {cfg.solver.preconditioner})")
         if epoch > 0:
             n_base = int(base_triangle_mask(verts_final, tris_last, boundary_last).sum())
             self._log(f"        Remeshed {epoch}x, final resolution: "
@@ -565,6 +575,7 @@ class Driver:
             "force": None if quasi is None or quasi.prev_F is None else quasi.prev_F.tolist(),
             "quasi_frames": None if quasi is None else int(quasi.frames),
             "frames": self._n_frames,
+            "evaluations": int(diag["evaluations"]), "precond_solves": int(diag["precond_solves"]),
         }
         status = RunStatus(end_kind or "finished", int(i), self.stop.reason or "")
         for s in self.sinks:
