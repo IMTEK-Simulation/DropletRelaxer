@@ -1,0 +1,149 @@
+"""Periodic strip geometry (strip.py, MeshConfig.geometry = "strip"): start
+mesh, seam pairs (the DOF map), z-flux volume and centre of mass, config
+checks."""
+import numpy as np
+import pytest
+
+from DropletRelaxer.config import Config, ConfigError, loads
+from DropletRelaxer.energy import (center_of_mass, center_of_mass_zflux, cross3, volume_and_grad,
+                                   volume_zflux_and_grad)
+from DropletRelaxer.mesh import make_start_mesh, resolve_volume_scale
+from DropletRelaxer.strip import Periodicity, make_strip, make_strip_start_mesh, wetted_half_width
+from DropletRelaxer.substrate import base_triangle_mask
+from numhelpers import fd_gradient, rel_err
+
+
+def strip_cfg(**mesh):
+    cfg = Config()
+    cfg.mesh.geometry = "strip"
+    cfg.mesh.remesh_enabled = False
+    cfg.obstacle.enabled = False
+    cfg.roughness.enabled = False
+    for k, v in mesh.items():
+        setattr(cfg.mesh, k, v)
+    return cfg
+
+
+def wobbly(verts, periodic, amp=0.3, seed=0):
+    """Start mesh with random interior displacements, kept periodic."""
+    rng = np.random.default_rng(seed)
+    v = verts + amp * rng.standard_normal(verts.shape)
+    return periodic.sync(v)
+
+
+# -- start mesh ------------------------------------------------------------------
+
+def test_strip_mesh_structure():
+    v, t, b, periodic = make_strip_start_mesh(strip_cfg().mesh)
+    m, s = periodic.masters, periodic.slaves
+    # seam pairs: masters on y = 0, slaves on y = W, same x and z
+    assert np.all(v[m, 1] == 0.0) and np.all(v[s, 1] == 100.0)
+    assert np.array_equal(v[m][:, [0, 2]], v[s][:, [0, 2]])
+    # triangles point up, there is no base, the contact lines are on z = 0
+    n = cross3(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    assert np.all(n[:, 2] > 0) and not base_triangle_mask(v, t, b).any()
+    assert np.all(v[b, 2] == 0.0)
+    # every edge is shared by two triangles except the contact lines and the seams
+    e = np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    codes, counts = np.unique(e[:, 0] * len(v) + e[:, 1], return_counts=True)
+    assert set(counts) == {1, 2}
+    border = codes[counts == 1]
+    on_line = np.isin(border // len(v), b) & np.isin(border % len(v), b)
+    on_seam = (np.isin(border // len(v), m) & np.isin(border % len(v), m)) | \
+              (np.isin(border // len(v), s) & np.isin(border % len(v), s))
+    assert np.all(on_line ^ on_seam)
+    # ring: B (x > 0) with y rising, then A (x < 0) with y falling: counter-clockwise
+    half = len(b) // 2
+    assert np.all(v[b[:half], 0] > 0) and np.all(np.diff(v[b[:half], 1]) > 0)
+    assert np.all(v[b[half:], 0] < 0) and np.all(np.diff(v[b[half:], 1]) < 0)
+    assert set(b[[0, half - 1, half, -1]]) <= set(m) | set(s)
+
+
+def test_strip_start_mesh_has_the_target_volume_and_width():
+    cfg = strip_cfg(strip_width=60.0, target_volume=50000.0)
+    v, t, b, periodic = make_strip_start_mesh(cfg.mesh)
+    assert volume_zflux_and_grad(v, t)[0] == pytest.approx(50000.0, rel=1e-12)
+    assert periodic.width == 60.0 and v[:, 1].max() == 60.0
+    s = resolve_volume_scale(cfg.mesh)
+    assert wetted_half_width(v, b, periodic) == pytest.approx(s * cfg.mesh.radius, rel=1e-12)
+    # without a target volume nothing is rescaled
+    cfg.mesh.target_volume = 0.0
+    v, t, b, periodic = make_strip_start_mesh(cfg.mesh)
+    assert resolve_volume_scale(cfg.mesh) == 1.0 and v[:, 0].max() == cfg.mesh.radius
+
+
+def test_strip_rows_follow_the_cell_width():
+    # at a fixed cross-section (no rescaling) the rows grow with the width
+    _, t_narrow, _, _ = make_strip_start_mesh(strip_cfg(strip_width=4.0, target_volume=0.0).mesh)
+    _, t_wide, _, _ = make_strip_start_mesh(strip_cfg(strip_width=16.0, target_volume=0.0).mesh)
+    assert 3.5 < len(t_wide) / len(t_narrow) < 4.5
+    v, t, b, m, s = make_strip(4, 4)            # smallest mesh
+    assert len(m) == len(s) == 5 and len(b) == 10
+
+
+# -- DOF map -------------------------------------------------------------------
+
+def test_periodicity_fold_project_sync():
+    p = Periodicity([0, 1], [4, 5], 2.0)
+    g = np.arange(18, dtype=float).reshape(6, 3)
+    p.fold(g)
+    assert np.array_equal(g[0], [12, 14, 16]) and np.array_equal(g[1], [18, 20, 22]) and not g[4:].any()
+    d = np.ones((6, 3))
+    p.project(d)
+    assert np.array_equal(d[:2, 1], [0, 0]) and not d[4:].any() and np.all(d[2:4] == 1)
+    v = np.ones((6, 3))
+    p.sync(v)
+    assert np.array_equal(v[4], [1, 2, 1]) and v[0, 1] == 0.0
+    assert np.array_equal(p.fold_index(np.array([[0, 4, 3], [5, 2, 1]])), [[0, 0, 3], [1, 2, 1]])
+    with pytest.raises(ValueError):
+        Periodicity([0, 0], [4, 5], 1.0)
+
+
+def test_merge_seam_averages_the_two_copies():
+    p = Periodicity([0], [1], 10.0)
+    v = np.array([[1.0, 0.4, 2.0], [3.0, 9.8, 4.0]])          # moved independently
+    p.merge_seam(v)
+    assert np.array_equal(v, [[2.0, 0.0, 3.0], [2.0, 10.0, 3.0]])
+
+
+# -- volume and centre of mass ---------------------------------------------------
+
+def test_zflux_volume_equals_the_closed_mesh_volume_for_a_droplet():
+    v, t, b = make_start_mesh(Config().mesh)
+    assert volume_zflux_and_grad(v, t)[0] == pytest.approx(volume_and_grad(v, t)[0], rel=1e-12)
+    assert np.allclose(center_of_mass_zflux(v, t), center_of_mass(v, t), rtol=1e-10, atol=1e-9)
+
+
+def test_zflux_volume_gradient():
+    v, t, b, periodic = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    v = wobbly(v, periodic, 0.05)
+    _, g = volume_zflux_and_grad(v, t)
+    fd = fd_gradient(lambda x: volume_zflux_and_grad(x, t)[0], v)
+    assert rel_err(g, fd) < 1e-8
+
+
+def test_cell_volume_of_a_periodic_modulation():
+    # A y-periodic modulation of the height with zero mean leaves the cell
+    # volume unchanged (the cut planes contribute nothing).
+    v, t, b, periodic = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    V0 = volume_zflux_and_grad(v, t)[0]
+    u = v.copy()
+    u[:, 2] *= 1.0 + 0.2 * np.sin(2 * np.pi * u[:, 1] / 3.0)       # y-dependent, periodic profile
+    V1 = volume_zflux_and_grad(u, t)[0]
+    assert V1 == pytest.approx(V0, rel=1e-12)                       # sin integrates to zero over the period
+    com = center_of_mass_zflux(v, t)
+    assert abs(com[0]) < 1e-4 and com[1] == pytest.approx(1.5, rel=1e-4) and com[2] > 0
+
+
+# -- configuration ---------------------------------------------------------------
+
+def test_strip_rejects_features_it_does_not_support_yet():
+    with pytest.raises(ConfigError, match="does not support mesh.remesh_enabled, obstacle.enabled"):
+        loads('[mesh]\ngeometry = "strip"\n')
+    text = ('[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[obstacle]\nenabled = false\n'
+            '[roughness]\nenabled = false\n')
+    assert loads(text)[0].mesh.geometry == "strip"
+    with pytest.raises(ConfigError, match="mesh.geometry = 'cube'"):
+        loads('[mesh]\ngeometry = "cube"\n')
+    with pytest.raises(ConfigError, match="strip_width > 0"):
+        loads(text.replace("remesh_enabled = false", "remesh_enabled = false\nstrip_width = 0.0"))

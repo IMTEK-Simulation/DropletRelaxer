@@ -101,6 +101,52 @@ def volume_and_grad(verts, tris):
     return V, grad
 
 
+def volume_zflux_and_grad(verts, tris):
+    """Volume under the surface as the flux of z e_z (div = 1) through it,
+    V = sum_T zbar_T * A_xy(T), with zbar_T the mean z of the triangle and
+    A_xy(T) its signed area projected onto the substrate plane (positive for a
+    normal pointing up). Exact for triangles. The substrate (z = 0) and any
+    vertical surface contribute nothing to this flux, so it is the volume of
+    a periodic cell cut by vertical planes (strip.py) -- where the
+    origin-based formula of `volume_and_grad` would pick up the cut faces.
+    For a closed mesh or a dome on z = 0 both formulas agree."""
+    n = verts.shape[0]
+    p = [verts[tris[:, k]] for k in range(3)]
+    zbar = (p[0][:, 2] + p[1][:, 2] + p[2][:, 2]) / 3.0
+    a_xy = 0.5 * ((p[1][:, 0] - p[0][:, 0]) * (p[2][:, 1] - p[0][:, 1])
+                  - (p[2][:, 0] - p[0][:, 0]) * (p[1][:, 1] - p[0][:, 1]))
+    V = float(np.sum(zbar * a_xy))
+    grad = np.zeros_like(verts)
+    for k in range(3):
+        nxt, prv = p[(k + 1) % 3], p[(k + 2) % 3]
+        g = np.column_stack([zbar * 0.5 * (nxt[:, 1] - prv[:, 1]),
+                             zbar * 0.5 * (prv[:, 0] - nxt[:, 0]),
+                             a_xy / 3.0])
+        grad += scatter_add_rows(n, tris[:, k], g)
+    return V, grad
+
+
+def center_of_mass_zflux(verts, tris):
+    """Centre of mass of the liquid under the surface, from z-fluxes like
+    `volume_zflux_and_grad` (exact for triangles): int x dV = flux of x z e_z,
+    int z dV = flux of z^2/2 e_z, with int_T f g dA = A/12 (sum f_i g_i +
+    sum f_i sum g_i) for linear f, g. For the periodic strip (y is the
+    position within the cell)."""
+    p = [verts[tris[:, k]] for k in range(3)]
+    a_xy = 0.5 * ((p[1][:, 0] - p[0][:, 0]) * (p[2][:, 1] - p[0][:, 1])
+                  - (p[2][:, 0] - p[0][:, 0]) * (p[1][:, 1] - p[0][:, 1]))
+    z = np.column_stack([q[:, 2] for q in p])
+    V = np.sum(a_xy * z.sum(axis=1)) / 3.0
+    if abs(V) < 1e-300:
+        return np.full(3, np.nan)
+    out = np.empty(3)
+    for c in range(2):
+        f = np.column_stack([q[:, c] for q in p])
+        out[c] = np.sum(a_xy / 12.0 * ((f * z).sum(axis=1) + f.sum(axis=1) * z.sum(axis=1)))
+    out[2] = np.sum(a_xy / 24.0 * ((z * z).sum(axis=1) + z.sum(axis=1) ** 2))
+    return out / V
+
+
 def center_of_mass(verts, tris):
     """Centre of mass of the enclosed liquid (uniform density), from the
     closed triangle mesh via the divergence theorem: sum over the signed

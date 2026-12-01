@@ -28,6 +28,27 @@ class MeshConfig:
     height is pinned -- the contact line is otherwise free to slide
     in x/y during relaxation (see SolverConfig.contact_angle_deg)."""
 
+    geometry: str = "droplet"
+    """"droplet": a 3D droplet with a closed contact line on the substrate
+    (everything below that is not marked "strip"). "strip": a liquid ridge,
+    periodic in y with period strip_width (the "2D" setup, strip.py): one
+    period cell is meshed, the contact lines are two lines along y. The
+    start ridge has half width `radius` and height `start_height` before
+    the rescaling to `target_volume` (the volume of ONE cell); it is always
+    open (no base mesh, base_mesh_enabled is ignored). Not yet available
+    with the strip: remeshing, the obstacle, the anomaly and roughness --
+    switch them off (mesh.remesh_enabled, obstacle.enabled, anomaly.enabled,
+    roughness.enabled = false)."""
+
+    strip_width: float = 100.0
+    """geometry = "strip": period W of the cell in y, in the final length
+    units (not rescaled by target_volume)."""
+
+    strip_n_across: int = 16
+    """geometry = "strip": number of mesh columns across the ridge, from one
+    contact line to the other. The number of rows along y follows from it
+    (near-equilateral triangles, an even number >= 4)."""
+
     mesh_type: str = "disk"
     """"disk": quasi-uniform concentric-ring mesh, valence 6 everywhere
     (recommended; see mesh.py:make_disk_cone). "polar": the original
@@ -706,17 +727,31 @@ def from_table(table):
 
 # String fields with a fixed set of values, checked when a scenario is loaded.
 CHOICES = {
+    ("mesh", "geometry"): ("droplet", "strip"),
     ("solver", "method"): ("gd",),
     ("solver", "preconditioner"): ("sobolev", "none"),
 }
 
 
+# Features that cannot (yet) be combined with the periodic strip.
+STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"), ("obstacle", "enabled"), ("anomaly", "enabled"),
+                     ("roughness", "enabled"))
+
+
 def check_choices(cfg):
-    """ConfigError unless every field in CHOICES has one of its allowed values."""
+    """ConfigError unless every field in CHOICES has one of its allowed values
+    and the chosen geometry supports every enabled feature."""
     for (group, name), allowed in CHOICES.items():
         value = getattr(getattr(cfg, group), name)
         if value not in allowed:
             raise ConfigError(f"{group}.{name} = {value!r}: choose one of {', '.join(map(repr, allowed))}")
+    if cfg.mesh.geometry == "strip":
+        on = [f"{g}.{n}" for g, n in STRIP_UNSUPPORTED if getattr(getattr(cfg, g), n)]
+        if on:
+            raise ConfigError(f"mesh.geometry = 'strip' does not support {', '.join(on)} yet: "
+                              f"set {' and '.join(on)} = false")
+        if not (cfg.mesh.strip_width > 0 and cfg.mesh.strip_n_across >= 2):
+            raise ConfigError("mesh.geometry = 'strip' needs strip_width > 0 and strip_n_across >= 2")
 
 
 def loads(text, overrides=()):
