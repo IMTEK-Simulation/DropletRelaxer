@@ -60,7 +60,11 @@ def _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg):
     return mesh, actor
 
 
-def make_plotter(verts0, tris, boundary_idx, vis_cfg):
+def make_plotter(verts0, tris, boundary_idx, vis_cfg, strip=None):
+    """`strip`: None for a droplet, or (W, n_images) for the periodic strip
+    (MeshConfig.geometry = "strip"): the camera then looks at the middle of
+    the cell 0 <= y <= W and frames it with n_images periodic images on
+    each side."""
     # Disable multisampling (MSAA) BEFORE the render window is created.
     # Some GLX setups -- notably a multi-monitor desktop combined into a
     # single X11 screen at an unusual resolution -- offer no multisample
@@ -87,9 +91,14 @@ def make_plotter(verts0, tris, boundary_idx, vis_cfg):
     # whole camera rig against substrate_size, the same reference used
     # for the axes tripod and its labels above.
     cam_scale = vis_cfg.substrate_size / 3.5
+    cy = 0.0
+    if strip is not None:
+        W, n_images = strip
+        cy = 0.5 * W                                     # middle of the cell
+        cam_scale = max(cam_scale, (2 * n_images + 1) * W / 4.0)
     plotter.camera_position = [
-        (3 * cam_scale, -3 * cam_scale, 3 * cam_scale),
-        (0, 0, 1 * cam_scale),
+        (3 * cam_scale, cy - 3 * cam_scale, 3 * cam_scale),
+        (0, cy, 1 * cam_scale),
         (0, 0, 1),
     ]
     # add_axes() (the default) draws a small orientation-only triad as a
@@ -139,7 +148,7 @@ def make_plotter(verts0, tris, boundary_idx, vis_cfg):
     fx, fy = -0.40 * vis_cfg.substrate_size, -0.10 * vis_cfg.substrate_size
     axes_transform = vtk.vtkTransform()
     ox, oy, oz = getattr(vis_cfg, "axes_offset", (0.0, 0.0, 0.0))   # VisConfig.axes_offset
-    axes_transform.Translate(fx + ox * vis_cfg.substrate_size, fy + oy * vis_cfg.substrate_size,
+    axes_transform.Translate(fx + ox * vis_cfg.substrate_size, cy + fy + oy * vis_cfg.substrate_size,
                              oz * vis_cfg.substrate_size)
     axes_actor.SetUserTransform(axes_transform)
     # Its default arm length (1, 1, 1) is an absolute world-space size,
@@ -236,17 +245,20 @@ def replace_mesh(plotter, actor, verts, tris, boundary_idx, vis_cfg):
     return _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg)
 
 
-def make_substrate_mesh(plotter, size, resolution):
+def make_substrate_mesh(plotter, size, resolution, center_y=0.0, length_y=None):
     """A translucent grid at z=0 representing the substrate: mostly so
     the droplet's motion (e.g. while being dragged by the sphere
     obstacle) is visible against a fixed reference frame, rather than
     only via the small axes triad in the corner. Purely decorative --
-    never updated, since the substrate itself doesn't move."""
+    never updated, since the substrate itself doesn't move. `center_y`,
+    `length_y`: centre and extent in y if they differ from the origin and
+    `size` (the periodic strip shows its cell and the periodic images)."""
     # Sits a hair BELOW z=0 so it does not z-fight with the droplet's flat
     # base mesh (which lies exactly on z=0 -- see substrate.py).
-    plane = pv.Plane(center=(0.0, 0.0, -1e-3 * size), direction=(0.0, 0.0, 1.0),
-                      i_size=size, j_size=size,
-                      i_resolution=resolution, j_resolution=resolution)
+    length_y = size if length_y is None else length_y
+    plane = pv.Plane(center=(0.0, center_y, -1e-3 * size), direction=(0.0, 0.0, 1.0),
+                      i_size=size, j_size=length_y,
+                      i_resolution=resolution, j_resolution=max(1, int(round(resolution * length_y / size))))
     plotter.add_mesh(plane, style="wireframe", color="gray", opacity=0.35, line_width=1)
     plotter.add_mesh(plane, style="surface", color="lightgray", opacity=0.06,
                       lighting=False)
@@ -417,7 +429,7 @@ def update_wetting_outline(plotter, current_actor, loop_points):
                              render_lines_as_tubes=True, lighting=False, render=False)
 
 
-def update_ring_outline(plotter, current_actor, ring_points):
+def update_ring_outline(plotter, current_actor, ring_points, split=False):
     """Draws (or redraws) the substrate contact line -- the ring where
     the droplet meets the flat wall -- as a closed cyan polyline, the
     counterpart of the lime three-phase line on the sphere
@@ -425,13 +437,22 @@ def update_ring_outline(plotter, current_actor, ring_points):
     positions in cyclic order (`verts[boundary_idx]`). Like the sphere's
     line it is removed and re-added each call (the ring gets more
     vertices whenever a remesh splits a ring edge). Returns the new
-    actor; pass it back in as `current_actor` next time."""
+    actor; pass it back in as `current_actor` next time.
+
+    `split` (periodic strip): the ring is the two contact lines B and A
+    (first and second half) joined by segments along the seams, which are
+    not contact lines -- draw the two halves as open lines instead."""
     if current_actor is not None:
         plotter.remove_actor(current_actor, render=False)
     if ring_points is None or len(ring_points) < 3:
         return None
-    closed = np.vstack([ring_points, ring_points[:1]])
-    line_mesh = pv.lines_from_points(closed)
+    if split:
+        n, h = len(ring_points), len(ring_points) // 2
+        line_mesh = pv.PolyData(np.asarray(ring_points, dtype=float),
+                                lines=np.r_[h, np.arange(h), n - h, np.arange(h, n)])
+    else:
+        closed = np.vstack([ring_points, ring_points[:1]])
+        line_mesh = pv.lines_from_points(closed)
     return plotter.add_mesh(line_mesh, color="cyan", line_width=5,
                              render_lines_as_tubes=True, lighting=False, render=False)
 
@@ -458,12 +479,22 @@ class Scene:
             from dataclasses import replace
             self.vcfg = vcfg = replace(vcfg, off_screen=off_screen)
         cfg = run.config
-        plotter, mesh, actor, volume_text = make_plotter(run.verts, run.tris, run.boundary_idx, vcfg)
+        self.strip = None             # (W, number of periodic images per side) on the periodic strip
+        if cfg.mesh.geometry == "strip":
+            self.strip = (cfg.mesh.strip_width, max(int(vcfg.strip_images), 0))
+        plotter, mesh, actor, volume_text = make_plotter(run.verts, run.tris, run.boundary_idx, vcfg, self.strip)
         self.plotter, self.mesh, self.actor, self.volume_text = plotter, mesh, actor, volume_text
+        self.image_actors = []
+        self._add_images()
         self.epoch = 0
         self.n_points = len(run.verts)
         if vcfg.show_substrate:
-            make_substrate_mesh(plotter, vcfg.substrate_size, vcfg.substrate_grid_resolution)
+            if self.strip is None:
+                make_substrate_mesh(plotter, vcfg.substrate_size, vcfg.substrate_grid_resolution)
+            else:
+                W, n_images = self.strip
+                make_substrate_mesh(plotter, vcfg.substrate_size, vcfg.substrate_grid_resolution,
+                                    center_y=0.5 * W, length_y=(2 * n_images + 1) * W)
         if run.roughness_field is not None and vcfg.show_roughness:
             make_roughness_surface(plotter, run.roughness_field, vcfg.substrate_size,
                                    vcfg.roughness_opacity, vcfg.roughness_colormap)
@@ -482,9 +513,33 @@ class Scene:
             update_obstacle_mesh(self.obstacle_mesh, sphere_center_at(cfg.obstacle, 0.0),
                                  self.obstacle_base_points)
         self.wetting_actor = None
-        self.ring_actor = update_ring_outline(plotter, None, run.verts[run.boundary_idx])
+        self.ring_actor = update_ring_outline(plotter, None, run.verts[run.boundary_idx], self.strip is not None)
         update_volume_text(volume_text, run.V0, run.V0)
+        if self.strip is not None:
+            # frame the cell, its periodic images and the substrate under them
+            plotter.reset_camera(render=False)
         self.bar = None
+
+    def _add_images(self):
+        """Periodic strip: translucent copies of the cell at y + k W
+        (k = +-1 .. +-n_images). They share the cell's mapper (data and
+        colouring), so they follow every frame without extra work; only a
+        new mesh (remesh) needs new copies."""
+        for a in self.image_actors:
+            self.plotter.remove_actor(a, render=False)
+        self.image_actors = []
+        if self.strip is None:
+            return
+        W, n_images = self.strip
+        for k in [k for j in range(1, n_images + 1) for k in (-j, j)]:
+            a = vtk.vtkActor()
+            a.SetMapper(self.actor.GetMapper())
+            a.GetProperty().DeepCopy(self.actor.GetProperty())
+            a.GetProperty().SetOpacity(self.vcfg.strip_image_opacity)
+            a.GetProperty().EdgeVisibilityOff()
+            a.SetPosition(0.0, k * W, 0.0)
+            self.plotter.add_actor(a, reset_camera=False, render=False)
+            self.image_actors.append(a)
 
     @property
     def off_screen(self):
@@ -506,6 +561,7 @@ class Scene:
             # actor (see replace_mesh).
             self.mesh, self.actor = replace_mesh(self.plotter, self.actor, verts, tris, boundary_idx, self.vcfg)
             self.epoch, self.n_points = epoch, len(verts)
+            self._add_images()
             if curvature is not None:
                 self.mesh["curvature"] = curvature
         else:
@@ -515,7 +571,8 @@ class Scene:
         update_obstacle_mesh(self.obstacle_mesh, sphere_center, self.obstacle_base_points)
         loop_points = verts[wetted_loop] if wetted_loop is not None else None
         self.wetting_actor = update_wetting_outline(self.plotter, self.wetting_actor, loop_points)
-        self.ring_actor = update_ring_outline(self.plotter, self.ring_actor, verts[boundary_idx])
+        self.ring_actor = update_ring_outline(self.plotter, self.ring_actor, verts[boundary_idx],
+                                              self.strip is not None)
 
     def show_frame(self, f):
         """Mesh, sphere, contact lines and readouts of the Frame `f`."""
@@ -533,7 +590,8 @@ class Scene:
         if sphere_center is not None:
             self._set_lines(verts, boundary_idx, sphere_center, wetted_loop)
         else:
-            self.ring_actor = update_ring_outline(self.plotter, self.ring_actor, verts[boundary_idx])
+            self.ring_actor = update_ring_outline(self.plotter, self.ring_actor, verts[boundary_idx],
+                                                  self.strip is not None)
 
     def set_series(self, xs, energies, forces):
         """Full chart curves (one value per recorded frame); markers on the last point."""

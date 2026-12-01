@@ -82,3 +82,26 @@ def test_droplet_view_live_off_screen_writes_and_replays(tmp_path):
     subprocess.run([sys.executable, "-m", "DropletViewer.cli", str(out), "--video", str(video)],
                    check=True, capture_output=True)
     assert video.stat().st_size > 0
+
+
+def test_strip_scene_shows_the_cell_and_its_periodic_images():
+    from test_strip import driver_cfg
+
+    win = LiveWindow(ViewerConfig(off_screen=True, strip_images=2))
+    Driver(driver_cfg(n_iterations=100), sinks=[win]).run()
+    sc = win.scene
+    assert sc.strip == (100.0, 2) and len(sc.image_actors) == 4
+    assert sorted(a.GetPosition()[1] for a in sc.image_actors) == [-200.0, -100.0, 100.0, 200.0]
+    for a in sc.image_actors:
+        assert a.GetMapper().GetInput() is sc.actor.GetMapper().GetInput()   # shares the cell's mesh
+    ring = sc.ring_actor.GetMapper().GetInput()
+    assert ring.GetNumberOfLines() == 2                  # the two contact lines, not a closed ring
+    assert win.frames[-1].com_offset_xy[1] == 0.0
+    # a replay scene follows the frames, the images included
+    from DropletViewer.scene import Scene
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    sc.show_frame(win.frames[-1])
+    assert np.array_equal(sc.image_actors[0].GetMapper().GetInput().GetPoints().GetData(),
+                          win.frames[-1].verts)
+    assert sc.plotter.screenshot(return_img=True).std() > 0
+    sc.plotter.close()

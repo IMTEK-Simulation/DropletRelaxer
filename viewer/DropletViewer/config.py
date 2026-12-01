@@ -62,7 +62,17 @@ class ViewerConfig:
     than only being visible via the small axes triad in the corner."""
 
     substrate_size: float = 3.5
-    """Side length of the substrate grid, centered at the origin."""
+    """Side length of the substrate grid, centered at the origin. For the
+    periodic strip it is the extent in x; in y the grid covers the cell and
+    its periodic images."""
+
+    strip_images: int = 1
+    """Periodic strip (MeshConfig.geometry = "strip"): number of periodic
+    copies of the simulated cell drawn on each side in y (0 = the cell
+    only). Display only."""
+
+    strip_image_opacity: float = 0.35
+    """Opacity of those copies (the simulated cell itself is opaque)."""
 
     substrate_grid_resolution: int = 14
     """Number of grid cells per side of the substrate."""

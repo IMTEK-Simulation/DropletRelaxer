@@ -1,0 +1,127 @@
+# The Periodic Strip {#sec-strip}
+
+With `mesh.geometry = "strip"` the program relaxes a liquid *ridge* instead of
+a droplet: a strip of liquid on the substrate that is periodic in $y$ with
+period $W$ (`mesh.strip_width`). Only one period cell $0\le y\le W$ is meshed.
+Any variation along $y$ is resolved within the cell, so the setup is "2D"
+only in the sense that the structure repeats along $y$. The geometry is
+switched with this one setting; CLI, run file, restart and viewer are the
+same as for the droplet (`DropletRelaxer.strip`).
+
+## Cell and seam
+
+The start mesh (`DropletRelaxer.strip.make_strip_start_mesh`) is a ridge of
+half width `radius` and height `start_height`. It is built from rows of
+vertices along $y$, alternately shifted by half a column, so the triangles
+are nearly equilateral. There are `strip_n_across` columns across, and the
+number of rows follows from $W$. The cross section ($x$ and $z$) is then
+rescaled so that the cell holds `target_volume`; $W$ is not rescaled.
+
+The cell is an open surface with four boundary pieces: the contact lines A
+($x<0$) and B ($x>0$) on the substrate, and the *seams* $y=0$ and $y=W$
+where the periodic surface is cut. Every seam vertex on $y=0$ (a *master*
+$m$) has a copy on $y=W$ (its *slave* $s$),
+$$
+v_s = v_m + (0, W, 0).
+$$ {#eq-seam-pair}
+Only the masters are degrees of freedom. This *DOF map*
+(`DropletRelaxer.strip.Periodicity`) enters the iteration in three places:
+
+- **Gradient** (`fold`). A move of $v_m$ moves $v_s$ as well, so the
+  derivative of the energy with respect to the master is
+  $g_m + g_s$. The slave's own entry is set to zero.
+- **Constraint.** The masters stay on the cut plane $y=0$, so their
+  $y$-component is no degree of freedom. This only fixes *where* the
+  periodic surface is cut, not its shape, just as the contact line slides
+  in the substrate plane. The corners of the cell are on a contact line and
+  on the seam: they move only in $x$.
+- **Positions** (`sync`). After every step the slaves are put back to
+  @eq-seam-pair.
+
+The Sobolev Laplacian is built with the seam folded (slave indices replaced
+by their masters): a master is coupled to the neighbours on both sides of the
+cut, as on the periodic surface. The slaves' rows of $I+\alpha L$ are then
+empty and pass their (zero) gradient through. Tangential smoothing sees only
+one side of the seam per copy; afterwards each pair is set to the mean of
+the two smoothed copies (`merge_seam`). The displayed curvature adds up the
+area gradient and the vertex areas of each pair.
+
+## Energy
+
+**Wall term.** The contact-line ring (`boundary_idx`) is the closed polygon
+B (with rising $y$), then A (with falling $y$), counter-clockwise seen from
+$+z$. Its two closing segments run along the seams. The shoelace area
+@eq-shoelace of this polygon is therefore exactly the wetted area of the
+cell, $\int_0^W (x_B - x_A)\,dy$. The Young term uses it unchanged.
+
+**Volume.** The origin-based volume @eq-discrete-volume would count the cut
+faces of the cell. Instead the volume is the flux of $z\,\mathbf e_z$
+(divergence 1) through the surface:
+$$
+V = \sum_{t} \bar z_t\, A_{xy}(t), \qquad
+\bar z_t = \tfrac13 (z_i+z_j+z_k),
+$$ {#eq-zflux-volume}
+with $A_{xy}(t)$ the signed area of triangle $t$ projected onto the
+substrate (positive for a normal pointing up). This is exact for triangles.
+The substrate ($z=0$) and the vertical cut planes contribute nothing to
+this flux, so @eq-zflux-volume is the volume of one cell. For a droplet it
+gives the same value as @eq-discrete-volume. Its gradient follows from
+$\partial A_{xy}/\partial x_i = \tfrac12(y_{i+1}-y_{i-1})$,
+$\partial A_{xy}/\partial y_i = \tfrac12(x_{i-1}-x_{i+1})$ (as for the
+shoelace formula) and $\partial \bar z_t/\partial z_i = \tfrac13$
+(`DropletRelaxer.energy.volume_zflux_and_grad`). The centre of mass uses the
+fluxes of $xz\,\mathbf e_z$, $yz\,\mathbf e_z$ and $\tfrac12 z^2\mathbf e_z$
+(`DropletRelaxer.energy.center_of_mass_zflux`).
+
+**Volume penalty per length.** For the droplet the penalty constant is
+rescaled with $s^{-4}$ (`DropletRelaxer.config.apply_volume_scale`). For the
+strip the cell volume and the number of vertices both grow with $W$, so the
+stiffness of the volume mode grows with it too. A cell of the default size
+oscillated at the default learning rate. The penalty is therefore applied
+per cell length: the constant is also divided by $W/(s\,R_0)$, the cell width
+in units of the start half width. With this the relative volume deficit at
+equilibrium (about $1\%$ by default) does not depend on $W$.
+
+## Equilibrium and stability
+
+The equilibrium of a ridge with freely moving contact lines is a cross
+section of constant curvature meeting the substrate at the Young angle
+$\theta$, the same at every $y$: a circular arc. For a cross-section area
+$A=V/W$,
+$$
+R = \sqrt{\frac{A}{\theta - \sin\theta\cos\theta}}, \qquad
+a = R\sin\theta, \qquad h = R(1-\cos\theta), \qquad H = \frac{1}{2R},
+$$ {#eq-ridge-arc}
+for the radius of curvature $R$, half width $a$, height $h$ and mean
+curvature $H$. A slow test (`test/test_strip.py`) compares relaxed ridges at
+$45^\circ$, $90^\circ$ and $120^\circ$ with @eq-ridge-arc. With the default
+mesh (16 columns), half width and height agree within $0.3\%$ (half width at
+$120^\circ$: $0.9\%$), the contact lines are straight to $1\%$ of $a$, and
+the curvature is $1/(2R)$ on the whole surface, seam included. The errors
+drop by a factor of 4 when the number of columns is doubled
+(discretization error $O(h^2)$).
+
+A straight ridge is not always stable. At $\theta=90^\circ$ it is half of a
+free liquid cylinder (mirror symmetry at the substrate) and therefore
+unstable to varicose perturbations with wavelength above $2\pi R$
+(Rayleigh--Plateau). In a cell with $W>2\pi R$ it starts to break up into
+droplets (observed: $W=250$, $R\approx 29$). The strip mesh cannot follow
+the pinch-off. For other contact angles the threshold differs; it has not
+been measured here. Choose $W$ accordingly, or use the instability on
+purpose to study its onset.
+
+Strips coarser than about 12 columns diverge at the default learning rate.
+A droplet with very few rings does the same: the volume mode stiffens as
+the mesh coarsens.
+
+**Not yet available with the strip** (refused when the scenario is loaded):
+remeshing, the obstacle, the wettability anomaly and roughness. A restart
+takes the seam pairs from the start mesh, which is possible because the
+strip is not remeshed.
+
+## Display
+
+The viewer draws the two contact lines as open lines, centres the camera
+and the substrate grid on the cell, and draws `strip_images` translucent
+periodic copies on each side (`[viewer]` table). The copies share the
+cell's mesh and follow every frame.

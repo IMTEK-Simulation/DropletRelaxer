@@ -49,7 +49,7 @@ def make_stepper(problem, solver_cfg):
 
 def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
           start_iter=0, stop_iter=None, V_target=None, diag=None, anomaly_cfg=None, roughness=None, quasi=None,
-          *, _topology=None):
+          *, periodic=None, _topology=None):
     """Generator: yields (iteration, verts, area, volume, sphere_center,
     wetted_loop) for iterations start_iter+1 .. stop_iter (stop_iter
     defaults to solver_cfg.n_iterations, i.e. run to the end).
@@ -76,6 +76,9 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
     instead of the position being a function of the iteration number. The
     generator returns when the path end has been converged (quasi.finished).
 
+    `periodic` (optional strip.Periodicity): the seam pairs of the periodic
+    strip (MeshConfig.geometry = "strip"); None for the droplet.
+
     `diag` (optional dict): after every iteration `diag["force"]` holds the
     force the liquid exerts on the sphere (3-vector, same units as the energy
     gradient), see the "force on the sphere" comment in the loop. The work
@@ -88,13 +91,13 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
         # Keep NumPy promotion rules, including the out-of-place position update.
         yield from _fast.native_iterations(relax(
             verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg, start_iter, stop_iter,
-            V_target, diag, anomaly_cfg, roughness, quasi,
+            V_target, diag, anomaly_cfg, roughness, quasi, periodic=periodic,
         ))
         return
 
     problem = DropletProblem(verts0, tris, boundary_idx, solver_cfg, obstacle_cfg, V_target,
                              anomaly_cfg=anomaly_cfg, roughness=roughness, native=_fast.use_native_kernels(),
-                             topology=_topology)
+                             topology=_topology, periodic=periodic)
     stepper = make_stepper(problem, solver_cfg)
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter
     n_iters = max(solver_cfg.n_iterations, 1)
@@ -106,6 +109,8 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
             diag["precond_solves"] = work0[1] + stepper.precond.n_solves
 
     verts = verts0.copy()
+    if periodic is not None:
+        periodic.sync(verts)
     if problem.has_base:
         problem.embedder.apply(verts)
     if start_iter == 0:

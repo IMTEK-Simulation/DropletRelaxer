@@ -1,0 +1,294 @@
+"""Periodic strip geometry (strip.py, MeshConfig.geometry = "strip"): start
+mesh, seam pairs (the DOF map), z-flux volume and centre of mass, config
+checks."""
+import numpy as np
+import pytest
+
+from DropletRelaxer.config import Config, ConfigError, loads
+from DropletRelaxer.energy import (center_of_mass, center_of_mass_zflux, cross3, volume_and_grad,
+                                   volume_zflux_and_grad)
+from DropletRelaxer.mesh import make_start_mesh, resolve_volume_scale
+from DropletRelaxer.strip import Periodicity, make_strip, make_strip_start_mesh, wetted_half_width
+from DropletRelaxer.substrate import base_triangle_mask
+from numhelpers import fd_gradient, rel_err
+
+
+def strip_cfg(**mesh):
+    cfg = Config()
+    cfg.mesh.geometry = "strip"
+    cfg.mesh.remesh_enabled = False
+    cfg.obstacle.enabled = False
+    cfg.roughness.enabled = False
+    for k, v in mesh.items():
+        setattr(cfg.mesh, k, v)
+    return cfg
+
+
+def wobbly(verts, periodic, amp=0.3, seed=0):
+    """Start mesh with random interior displacements, kept periodic."""
+    rng = np.random.default_rng(seed)
+    v = verts + amp * rng.standard_normal(verts.shape)
+    return periodic.sync(v)
+
+
+# -- start mesh ------------------------------------------------------------------
+
+def test_strip_mesh_structure():
+    v, t, b, periodic = make_strip_start_mesh(strip_cfg().mesh)
+    m, s = periodic.masters, periodic.slaves
+    # seam pairs: masters on y = 0, slaves on y = W, same x and z
+    assert np.all(v[m, 1] == 0.0) and np.all(v[s, 1] == 100.0)
+    assert np.array_equal(v[m][:, [0, 2]], v[s][:, [0, 2]])
+    # triangles point up, there is no base, the contact lines are on z = 0
+    n = cross3(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    assert np.all(n[:, 2] > 0) and not base_triangle_mask(v, t, b).any()
+    assert np.all(v[b, 2] == 0.0)
+    # every edge is shared by two triangles except the contact lines and the seams
+    e = np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    codes, counts = np.unique(e[:, 0] * len(v) + e[:, 1], return_counts=True)
+    assert set(counts) == {1, 2}
+    border = codes[counts == 1]
+    on_line = np.isin(border // len(v), b) & np.isin(border % len(v), b)
+    on_seam = (np.isin(border // len(v), m) & np.isin(border % len(v), m)) | \
+              (np.isin(border // len(v), s) & np.isin(border % len(v), s))
+    assert np.all(on_line ^ on_seam)
+    # ring: B (x > 0) with y rising, then A (x < 0) with y falling: counter-clockwise
+    half = len(b) // 2
+    assert np.all(v[b[:half], 0] > 0) and np.all(np.diff(v[b[:half], 1]) > 0)
+    assert np.all(v[b[half:], 0] < 0) and np.all(np.diff(v[b[half:], 1]) < 0)
+    assert set(b[[0, half - 1, half, -1]]) <= set(m) | set(s)
+
+
+def test_strip_start_mesh_has_the_target_volume_and_width():
+    cfg = strip_cfg(strip_width=60.0, target_volume=50000.0)
+    v, t, b, periodic = make_strip_start_mesh(cfg.mesh)
+    assert volume_zflux_and_grad(v, t)[0] == pytest.approx(50000.0, rel=1e-12)
+    assert periodic.width == 60.0 and v[:, 1].max() == 60.0
+    s = resolve_volume_scale(cfg.mesh)
+    assert wetted_half_width(v, b, periodic) == pytest.approx(s * cfg.mesh.radius, rel=1e-12)
+    # without a target volume nothing is rescaled
+    cfg.mesh.target_volume = 0.0
+    v, t, b, periodic = make_strip_start_mesh(cfg.mesh)
+    assert resolve_volume_scale(cfg.mesh) == 1.0 and v[:, 0].max() == cfg.mesh.radius
+
+
+def test_strip_rows_follow_the_cell_width():
+    # at a fixed cross-section (no rescaling) the rows grow with the width
+    _, t_narrow, _, _ = make_strip_start_mesh(strip_cfg(strip_width=4.0, target_volume=0.0).mesh)
+    _, t_wide, _, _ = make_strip_start_mesh(strip_cfg(strip_width=16.0, target_volume=0.0).mesh)
+    assert 3.5 < len(t_wide) / len(t_narrow) < 4.5
+    v, t, b, m, s = make_strip(4, 4)            # smallest mesh
+    assert len(m) == len(s) == 5 and len(b) == 10
+
+
+# -- DOF map -------------------------------------------------------------------
+
+def test_periodicity_fold_project_sync():
+    p = Periodicity([0, 1], [4, 5], 2.0)
+    g = np.arange(18, dtype=float).reshape(6, 3)
+    p.fold(g)
+    assert np.array_equal(g[0], [12, 14, 16]) and np.array_equal(g[1], [18, 20, 22]) and not g[4:].any()
+    d = np.ones((6, 3))
+    p.project(d)
+    assert np.array_equal(d[:2, 1], [0, 0]) and not d[4:].any() and np.all(d[2:4] == 1)
+    v = np.ones((6, 3))
+    p.sync(v)
+    assert np.array_equal(v[4], [1, 2, 1]) and v[0, 1] == 0.0
+    assert np.array_equal(p.fold_index(np.array([[0, 4, 3], [5, 2, 1]])), [[0, 0, 3], [1, 2, 1]])
+    with pytest.raises(ValueError):
+        Periodicity([0, 0], [4, 5], 1.0)
+
+
+def test_merge_seam_averages_the_two_copies():
+    p = Periodicity([0], [1], 10.0)
+    v = np.array([[1.0, 0.4, 2.0], [3.0, 9.8, 4.0]])          # moved independently
+    p.merge_seam(v)
+    assert np.array_equal(v, [[2.0, 0.0, 3.0], [2.0, 10.0, 3.0]])
+
+
+# -- volume and centre of mass ---------------------------------------------------
+
+def test_zflux_volume_equals_the_closed_mesh_volume_for_a_droplet():
+    v, t, b = make_start_mesh(Config().mesh)
+    assert volume_zflux_and_grad(v, t)[0] == pytest.approx(volume_and_grad(v, t)[0], rel=1e-12)
+    assert np.allclose(center_of_mass_zflux(v, t), center_of_mass(v, t), rtol=1e-10, atol=1e-9)
+
+
+def test_zflux_volume_gradient():
+    v, t, b, periodic = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    v = wobbly(v, periodic, 0.05)
+    _, g = volume_zflux_and_grad(v, t)
+    fd = fd_gradient(lambda x: volume_zflux_and_grad(x, t)[0], v)
+    assert rel_err(g, fd) < 1e-8
+
+
+def test_cell_volume_of_a_periodic_modulation():
+    # A y-periodic modulation of the height with zero mean leaves the cell
+    # volume unchanged (the cut planes contribute nothing).
+    v, t, b, periodic = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    V0 = volume_zflux_and_grad(v, t)[0]
+    u = v.copy()
+    u[:, 2] *= 1.0 + 0.2 * np.sin(2 * np.pi * u[:, 1] / 3.0)       # y-dependent, periodic profile
+    V1 = volume_zflux_and_grad(u, t)[0]
+    assert V1 == pytest.approx(V0, rel=1e-12)                       # sin integrates to zero over the period
+    com = center_of_mass_zflux(v, t)
+    assert abs(com[0]) < 1e-4 and com[1] == pytest.approx(1.5, rel=1e-4) and com[2] > 0
+
+
+# -- configuration ---------------------------------------------------------------
+
+def test_strip_rejects_features_it_does_not_support_yet():
+    with pytest.raises(ConfigError, match="does not support mesh.remesh_enabled, obstacle.enabled"):
+        loads('[mesh]\ngeometry = "strip"\n')
+    text = ('[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[obstacle]\nenabled = false\n'
+            '[roughness]\nenabled = false\n')
+    assert loads(text)[0].mesh.geometry == "strip"
+    with pytest.raises(ConfigError, match="mesh.geometry = 'cube'"):
+        loads('[mesh]\ngeometry = "cube"\n')
+    with pytest.raises(ConfigError, match="strip_width > 0"):
+        loads(text.replace("remesh_enabled = false", "remesh_enabled = false\nstrip_width = 0.0"))
+
+
+# -- solver: DOF map -----------------------------------------------------------
+
+def _strip_problem(native=True, angle=70.0):
+    from DropletRelaxer.config import SolverConfig
+    from DropletRelaxer.problem import DropletProblem
+    v, t, b, p = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    v = wobbly(v, p, 0.03, seed=1)
+    v[b, 2] = 0.0
+    sc = SolverConfig(contact_angle_deg=angle, volume_penalty=3.0)
+    V0 = 1.1 * volume_zflux_and_grad(v, t)[0]
+    return v, t, b, p, DropletProblem(v, t, b, sc, None, V_target=V0, native=native, periodic=p)
+
+
+def test_strip_gradient_is_the_derivative_of_the_periodic_energy(backend):
+    # Moving a master moves its slave: the folded gradient is the derivative of
+    # the energy along every remaining degree of freedom (the masters' x and z,
+    # all coordinates of the interior, x and y on the contact lines).
+    v, t, b, p, problem = _strip_problem(native=backend == "native")
+    ev = problem.evaluate(v.copy(), None, 1)
+    assert set(ev.energies) == {"surface", "volume_penalty", "wall", "substrate"}
+
+    def E(x):
+        return problem.evaluate(p.sync(x.reshape(v.shape).copy()), None, 1).E
+
+    free = np.ones(v.shape, bool)
+    free[b, 2] = False
+    free[p.masters, 1] = False
+    free[p.slaves] = False
+    idx = np.flatnonzero(free.ravel())[::7]
+    fd = fd_gradient(E, v, idx=idx).ravel()[idx]
+    assert rel_err(ev.gE.ravel()[idx], fd) < 1e-6
+    assert not ev.gE[p.slaves].any() and not ev.gE[p.masters, 1].any()
+
+
+def test_strip_relaxation_keeps_the_seam_and_matches_across_backends():
+    from DropletRelaxer import _fast
+    from DropletRelaxer.config import SolverConfig
+    from DropletRelaxer.mesh import build_dof_mask
+    from DropletRelaxer.solver import relax
+
+    v, t, b, p = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    cfg = SolverConfig(n_iterations=60, contact_angle_deg=60.0, volume_penalty=3.0)
+    runs = {}
+    for native in (True, False):
+        if not native and not _fast.numba_available():
+            continue
+        with _fast.kernel_mode(native=native):
+            runs[native] = list(relax(v, t, b, build_dof_mask(len(v), b), cfg, periodic=p))
+    for out in runs[True]:
+        u = out[1]
+        assert np.array_equal(u[p.slaves], u[p.masters] + p.shift) and not u[p.masters, 1].any()
+        assert not u[b, 2].any()
+    assert runs[True][-1][2] < runs[True][0][2]                  # the area decreased
+    if False in runs:
+        for x, y in zip(runs[True], runs[False]):
+            assert np.array_equal(x[1], y[1]) and x[2] == y[2] and x[3] == y[3]
+
+
+# -- driver, run file, restart ---------------------------------------------------
+
+def driver_cfg(angle=60.0, n_iterations=400, **mesh):
+    cfg = strip_cfg(**mesh)
+    cfg.solver.contact_angle_deg = angle
+    cfg.solver.n_iterations = n_iterations
+    cfg.output.every = 100
+    cfg.output.checkpoint_every = 100
+    return cfg
+
+
+def test_driver_runs_the_strip_and_restarts_bit_identically(tmp_path):
+    from DropletRelaxer.driver import Driver
+    from DropletRelaxer.io.reader import RunFile
+    from DropletRelaxer.io.writer import H5Writer
+    from test_driver import Recorder
+    from test_io import Kill, assert_frames_equal
+
+    cfg = driver_cfg(strip_n_across=12)
+    rec = Recorder()
+    full = Driver(cfg, sinks=[rec]).run()
+    assert rec.status.reason == "finished"
+    assert full["iteration"] == 400 and full["remeshes"] == 0 and full["evaluations"] == 400
+    f = rec.frames[-1]
+    assert f.curvature.shape == (len(f.verts),) and np.all(np.isfinite(f.curvature))
+
+    path = str(tmp_path / "strip.vtkhdf")
+    writer = H5Writer(path)
+    with pytest.raises(KeyboardInterrupt):
+        Driver(cfg, sinks=[writer, Kill(250)]).run()
+    writer.f.close()
+    with RunFile(path) as rf:
+        ck = rf.checkpoint()
+        cfg_file, _ = rf.config()
+        assert ck["iteration"] == 200 and cfg_file.mesh.geometry == "strip"
+    res = Driver(cfg_file, sinks=[H5Writer(path, append=True)], restart=ck).run()
+    assert np.array_equal(res["verts"], full["verts"]) and res["energy"] == full["energy"]
+    with RunFile(path) as rf:
+        assert rf.status == "finished" and len(rf) == len(rec.frames)
+        for a, b in zip(rec.frames, rf.frames()):
+            assert_frames_equal(a, b)
+
+
+def test_driver_refuses_an_unsupported_strip_config():
+    from DropletRelaxer.driver import Driver
+    cfg = driver_cfg()
+    cfg.mesh.remesh_enabled = True
+    with pytest.raises(ConfigError, match="mesh.remesh_enabled"):
+        Driver(cfg).run()
+
+
+def ridge(theta_deg, area):
+    """Circular-arc cross-section of `area` with contact angle theta:
+    (radius of curvature R, half width a, height h)."""
+    th = np.radians(theta_deg)
+    R = np.sqrt(area / (th - np.sin(th) * np.cos(th)))
+    return R, R * np.sin(th), R * (1 - np.cos(th))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("angle", [45.0, 90.0, 120.0])
+def test_strip_relaxes_to_the_circular_arc(angle):
+    # Equilibrium of a ridge with free contact lines: a cross-section of
+    # constant curvature (a circular arc) meeting the substrate at the Young
+    # angle, the same at every y. Half width, height and curvature against the
+    # arc of the same cross-section area (the cell volume / W). The errors are
+    # discretization errors: they drop by 4x when strip_n_across is doubled.
+    from DropletRelaxer.driver import Driver
+    from test_driver import Recorder
+
+    rec = Recorder()
+    res = Driver(driver_cfg(angle, n_iterations=6000), sinks=[rec]).run()
+    f = rec.frames[-1]
+    v, b = f.verts, f.boundary_idx
+    R, a, h = ridge(angle, res["volume"] / 100.0)
+    assert res["contact_radius"] == pytest.approx(a, rel=1.2e-2)
+    assert v[:, 2].max() == pytest.approx(h, rel=5e-3)
+    # straight: the contact lines and the crest do not vary along y
+    half = len(b) // 2
+    assert np.ptp(v[b[:half], 0]) < 1e-2 * a and np.ptp(v[b[half:], 0]) < 1e-2 * a
+    # mean curvature 1/(2R) everywhere on the free surface, seam included
+    inner = np.setdiff1d(np.arange(len(v)), b)
+    assert np.median(f.curvature[inner]) == pytest.approx(1 / (2 * R), rel=5e-3)
+    assert np.max(np.abs(f.curvature[inner] * 2 * R - 1)) < 0.1
+    assert res["volume"] == pytest.approx(130000.0, rel=0.02)

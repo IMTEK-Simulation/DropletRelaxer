@@ -25,6 +25,7 @@ The solver never imports the viewer.
 | `DropletRelaxer.config` | All parameters (dataclasses `MeshConfig`, `SolverConfig`, `ObstacleConfig`, `OutputConfig`, `AnomalyConfig`, `RoughnessConfig`, `QuasiStaticConfig`); strict TOML loading, overrides, volume scaling. |
 | `DropletRelaxer.driver` | Start mesh, scaling to the target volume, remesh scheduling, frames and checkpoints for the sinks, restart. |
 | `DropletRelaxer.mesh` | Start meshes, DOF mask, global subdivision, Rivara refinement, edge collapse, tangential smoothing. |
+| `DropletRelaxer.strip` | Periodic strip (`mesh.geometry = "strip"`): start ridge, seam pairs and the DOF map (`Periodicity`). |
 | `DropletRelaxer.substrate` | Closed mesh: base triangulation (Tutte embedding / ear clipping), per-triangle energy weights. |
 | `DropletRelaxer.energy` | Area, volume and their gradients, graph Laplacian, curvature, wall energy, substrate penetration, centre of mass. |
 | `DropletRelaxer.obstacle` | Straight sphere path $\mathbf c(u)$, collision/adhesion penalty. |

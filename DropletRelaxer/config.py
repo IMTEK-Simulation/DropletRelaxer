@@ -28,6 +28,29 @@ class MeshConfig:
     height is pinned -- the contact line is otherwise free to slide
     in x/y during relaxation (see SolverConfig.contact_angle_deg)."""
 
+    geometry: str = "droplet"
+    """"droplet": a 3D droplet with a closed contact line on the substrate
+    (everything below that is not marked "strip"). "strip": a liquid ridge,
+    periodic in y with period strip_width (the "2D" setup, strip.py): one
+    period cell is meshed, the contact lines are two lines along y. The
+    start ridge has half width `radius` and height `start_height` before
+    the rescaling to `target_volume` (the volume of ONE cell); it is always
+    open (no base mesh, base_mesh_enabled is ignored). Not yet available
+    with the strip: remeshing, the obstacle, the anomaly and roughness --
+    switch them off (mesh.remesh_enabled, obstacle.enabled, anomaly.enabled,
+    roughness.enabled = false)."""
+
+    strip_width: float = 100.0
+    """geometry = "strip": period W of the cell in y, in the final length
+    units (not rescaled by target_volume)."""
+
+    strip_n_across: int = 16
+    """geometry = "strip": number of mesh columns across the ridge, from one
+    contact line to the other. The number of rows along y follows from it
+    (near-equilateral triangles, an even number >= 4). Below about 12 the
+    default learning_rate is too large for the volume penalty (as for a
+    droplet with very few rings) and the relaxation diverges."""
+
     mesh_type: str = "disk"
     """"disk": quasi-uniform concentric-ring mesh, valence 6 everywhere
     (recommended; see mesh.py:make_disk_cone). "polar": the original
@@ -235,7 +258,8 @@ class SolverConfig:
     """Weight k in E(x) = Area(x) + k * (Volume(x) - V0)^2.
     Larger = stronger penalty on volume deviation (more accurate
     volume conservation), but too large a value can make the
-    optimization numerically unstable."""
+    optimization numerically unstable. Rescaled with the mesh, and for the
+    periodic strip per cell length (config.apply_volume_scale)."""
 
     n_iterations: int = 1000000
     """Maximum total number of iterations (safety limit). In quasi-static mode
@@ -590,12 +614,23 @@ def apply_volume_scale(cfg, mesh_scale):
     the area gradient with a dimensionless k.
 
     Display values (substrate size, curvature colour limits) belong to the
-    viewer, which applies the same factor itself (RunInfo.mesh_scale)."""
+    viewer, which applies the same factor itself (RunInfo.mesh_scale).
+
+    Periodic strip (mesh.geometry = "strip"): `mesh_scale` scales the cross
+    section only, the cell width is strip_width. The penalty then acts per
+    cell length: volume_penalty is further divided by the cell width in
+    units of the start half width, strip_width / (mesh_scale * radius).
+    Without that the volume mode would stiffen in proportion to the width
+    (the cell volume and the number of vertices both grow with it), and a
+    wide cell would oscillate at the default learning_rate; with it the
+    relative volume deficit at equilibrium does not depend on the width."""
     cfg = copy.deepcopy(cfg)
     if mesh_scale != 1.0:
         cfg.solver.volume_penalty /= mesh_scale ** 4
         cfg.obstacle.wetting_snap_distance *= mesh_scale
         cfg.obstacle.capture_radius *= mesh_scale
+    if cfg.mesh.geometry == "strip":
+        cfg.solver.volume_penalty /= cfg.mesh.strip_width / (mesh_scale * cfg.mesh.radius)
     return cfg
 
 
@@ -706,17 +741,31 @@ def from_table(table):
 
 # String fields with a fixed set of values, checked when a scenario is loaded.
 CHOICES = {
+    ("mesh", "geometry"): ("droplet", "strip"),
     ("solver", "method"): ("gd",),
     ("solver", "preconditioner"): ("sobolev", "none"),
 }
 
 
+# Features that cannot (yet) be combined with the periodic strip.
+STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"), ("obstacle", "enabled"), ("anomaly", "enabled"),
+                     ("roughness", "enabled"))
+
+
 def check_choices(cfg):
-    """ConfigError unless every field in CHOICES has one of its allowed values."""
+    """ConfigError unless every field in CHOICES has one of its allowed values
+    and the chosen geometry supports every enabled feature."""
     for (group, name), allowed in CHOICES.items():
         value = getattr(getattr(cfg, group), name)
         if value not in allowed:
             raise ConfigError(f"{group}.{name} = {value!r}: choose one of {', '.join(map(repr, allowed))}")
+    if cfg.mesh.geometry == "strip":
+        on = [f"{g}.{n}" for g, n in STRIP_UNSUPPORTED if getattr(getattr(cfg, g), n)]
+        if on:
+            raise ConfigError(f"mesh.geometry = 'strip' does not support {', '.join(on)} yet: "
+                              f"set {' and '.join(on)} = false")
+        if not (cfg.mesh.strip_width > 0 and cfg.mesh.strip_n_across >= 2):
+            raise ConfigError("mesh.geometry = 'strip' needs strip_width > 0 and strip_n_across >= 2")
 
 
 def loads(text, overrides=()):

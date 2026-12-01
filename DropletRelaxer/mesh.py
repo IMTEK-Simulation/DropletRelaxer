@@ -120,6 +120,9 @@ def resolve_volume_scale(mesh_cfg):
     the SAME `s` to the other config values that must scale consistently
     with physical size for the solver to stay numerically well-behaved
     at any scale -- see the long comment on MeshConfig.target_volume."""
+    if getattr(mesh_cfg, "geometry", "droplet") == "strip":
+        from .strip import strip_scale
+        return strip_scale(mesh_cfg)
     if not getattr(mesh_cfg, "target_volume", None):
         return 1.0
     verts, tris, _ = _build_shape(mesh_cfg)

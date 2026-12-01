@@ -22,8 +22,8 @@ import numpy as np
 from . import _fast
 from .analysis import (com_xy_offset_to_sphere, format_frame_table, sphere_gap, surface_free_energy,
                        wetted_loop_indices)
-from .config import apply_volume_scale
-from .energy import area_and_grad, center_of_mass, mean_curvature, volume_and_grad
+from .config import apply_volume_scale, check_choices
+from .energy import area_and_grad, center_of_mass, center_of_mass_zflux, mean_curvature, volume_and_grad
 from .io.frame import Event, Frame, RunInfo, RunStatus, StopRequest, readonly
 from .mesh import (_make_start_mesh_with_topology, build_dof_mask, collapse_short_edges, long_edges_near,
                    max_edge_length, mean_edge_length, refine_rivara, resolve_volume_scale, short_edge_fraction,
@@ -31,6 +31,7 @@ from .mesh import (_make_start_mesh_with_topology, build_dof_mask, collapse_shor
 from .quasistatic import QuasiStatic
 from .roughness import make_roughness_field
 from .solver import SolverDiverged, relax
+from .strip import make_strip_start_mesh, wetted_half_width
 from .substrate import _add_base_mesh_with_topology, base_triangle_mask, strip_base
 
 
@@ -58,6 +59,7 @@ class Driver:
         self._topo_cache = {}     # epoch -> read-only (tris, boundary_idx)
         self.roughness_field = None
         self.roughness_edge = float("nan")
+        self.periodic = None      # strip.Periodicity on the periodic strip (mesh.geometry = "strip")
 
     # -- sink fan-out -------------------------------------------------------
 
@@ -81,7 +83,7 @@ class Driver:
         cfg = self.cfg
         energy = surface_free_energy(cfg, v, tris, boundary_idx, A, sphere_center, wetted_loop, self.roughness_field)
         force = np.array(diag.get("force", np.zeros(3)), dtype=float)
-        com = center_of_mass(v, tris)
+        com = center_of_mass(v, tris) if self.periodic is None else center_of_mass_zflux(v, tris)
         x = float(sphere_center[0]) if (quasi is not None and sphere_center is not None) else float(i)
         t_ro, b_ro = self._topology(epoch, tris, boundary_idx)
         info = quasi.frame_info if quasi is not None else {}
@@ -92,9 +94,9 @@ class Driver:
             sphere_center=readonly(sphere_center, np.float64),
             energy=float(energy), area=float(A), volume=float(V),
             force=readonly(force), com=readonly(com),
-            com_offset_xy=readonly(com_xy_offset_to_sphere(com, sphere_center)),
+            com_offset_xy=readonly(com_xy_offset_to_sphere(com, sphere_center, self.periodic is not None)),
             gap=sphere_gap(sphere_center, cfg.obstacle.radius) if cfg.obstacle.enabled else float("nan"),
-            curvature=readonly(mean_curvature(v, tris, boundary_idx)),
+            curvature=readonly(mean_curvature(v, tris, boundary_idx, self.periodic)),
             step_iters=int(info.get("step_iters", -1)), converged=bool(info.get("converged", True)),
         )
         self._n_frames += 1
@@ -148,7 +150,7 @@ class Driver:
         solver_gen = relax(verts, tris, boundary_idx, mask, cfg.solver, cfg.obstacle,
                            start_iter=start_iter, stop_iter=total_iters, V_target=V0, diag=diag,
                            anomaly_cfg=cfg.anomaly, roughness=self.roughness_field, quasi=quasi,
-                           _topology=topology)
+                           periodic=self.periodic, _topology=topology)
         if quasi is not None:
             quasi.energy_fn = lambda v_, A_, c_, w_: surface_free_energy(cfg, v_, tris, boundary_idx, A_, c_, w_,
                                                                           self.roughness_field)
@@ -235,29 +237,53 @@ class Driver:
 
     # -- the whole run --------------------------------------------------------
 
+    def _start_mesh(self, cfg, reuse_topology):
+        """(verts, tris, boundary_idx, topology) of the start mesh; sets
+        self.periodic on the periodic strip."""
+        if cfg.mesh.geometry != "strip":
+            return _make_start_mesh_with_topology(cfg.mesh, reuse_topology=reuse_topology)
+        verts, tris, boundary_idx, self.periodic = make_strip_start_mesh(cfg.mesh)
+        topology = _fast.MeshTopology(verts, tris, boundary_idx) if reuse_topology else None
+        return verts, tris, boundary_idx, topology
+
+    def _contact_size(self, verts, boundary_idx):
+        """Mean contact radius of the droplet, or mean half width of the strip."""
+        if self.periodic is not None:
+            return wetted_half_width(verts, boundary_idx, self.periodic)
+        return float(np.hypot(verts[boundary_idx, 0], verts[boundary_idx, 1]).mean())
+
     def run(self):
         cfg = self.cfg_in
+        check_choices(cfg)        # also for configs built in code
         mesh_scale = resolve_volume_scale(cfg.mesh)
         cfg = self.cfg = apply_volume_scale(cfg, mesh_scale)
         if mesh_scale != 1.0:
-            self._log(f"MeshConfig.target_volume={cfg.mesh.target_volume:.6g}: scaling the mesh "
+            what = "the mesh" if cfg.mesh.geometry != "strip" else "the cross-section of the strip (x and z)"
+            self._log(f"MeshConfig.target_volume={cfg.mesh.target_volume:.6g}: scaling {what} "
                       f"(and volume_penalty/wetting_snap_distance/capture_radius to match) by {mesh_scale:.4g}.")
 
         reuse_topology = not _fast.use_native_kernels()
-        verts, tris, boundary_idx, topology = _make_start_mesh_with_topology(cfg.mesh, reuse_topology=reuse_topology)
+        verts, tris, boundary_idx, topology = self._start_mesh(cfg, reuse_topology)
         mask = build_dof_mask(len(verts), boundary_idx)
+        periodic = self.periodic
 
         base_tri0 = base_triangle_mask(verts, tris, boundary_idx) if topology is None else topology.base_tri
         # Liquid/vapor area only: with a closed mesh (base on the substrate,
         # see substrate.py) the base triangles are not part of it.
         A0 = float(area_and_grad(verts, tris)[2][~base_tri0].sum())
-        V0, _ = volume_and_grad(verts, tris)
-        r0 = np.hypot(verts[boundary_idx, 0], verts[boundary_idx, 1]).mean()
-        self._log(f"Start:  {len(verts)} vertices, {len(tris)} triangles"
-                  + (f" (closed mesh: {int((~base_tri0).sum())} dome + {int(base_tri0.sum())} base)"
-                     if base_tri0.any() else " (open dome, no base mesh)"))
-        self._log(f"        Area A0={A0:.5f}, Volume V0={V0:.5f}, contact radius r0={r0:.5f}, "
-                  f"gamma_lv={cfg.solver.gamma_lv:g}")
+        V0, _ = volume_and_grad(verts, tris) if periodic is None else periodic.volume_and_grad(verts, tris)
+        r0 = self._contact_size(verts, boundary_idx)
+        size_name = "contact radius" if periodic is None else "half width"
+        if periodic is not None:
+            shape = (f" (periodic strip: cell width W={periodic.width:g} in y, "
+                     f"{len(periodic.masters)} seam vertex pairs, no base mesh)")
+        elif base_tri0.any():
+            shape = f" (closed mesh: {int((~base_tri0).sum())} dome + {int(base_tri0.sum())} base)"
+        else:
+            shape = " (open dome, no base mesh)"
+        self._log(f"Start:  {len(verts)} vertices, {len(tris)} triangles" + shape)
+        self._log(f"        Area A0={A0:.5f}, Volume V0={V0:.5f}{' (per cell)' if periodic is not None else ''}, "
+                  f"{size_name} r0={r0:.5f}, gamma_lv={cfg.solver.gamma_lv:g}")
 
         if cfg.anomaly.enabled:
             _ring = verts[boundary_idx, :2]
@@ -323,6 +349,10 @@ class Driver:
                                          np.array(ck["boundary_idx"], dtype=np.int64))
             topology = _fast.MeshTopology(verts, tris, boundary_idx) if reuse_topology else None
             mask = build_dof_mask(len(verts), boundary_idx)
+            if periodic is not None and (len(verts) != len(self.run_info.verts)
+                                         or not np.array_equal(tris, self.run_info.tris)):
+                # The seam pairs come from the start mesh; the strip is not remeshed (yet).
+                raise ValueError("strip restart: the checkpoint mesh does not have the start mesh's topology")
             self.epoch, self.split_count = int(sc["epoch"]), int(sc["split_count"])
             self.collapse_exhausted, self.cc_block_until = bool(sc["collapse_exhausted"]), int(sc["cc_block_until"])
             self._n_frames, self._last_frame_iter = int(sc["n_frames"]), sc["last_frame_iter"]
@@ -546,14 +576,15 @@ class Driver:
             if self._table:
                 self._log(format_frame_table(self._table))
 
-        rf = np.hypot(verts_final[boundary_last, 0], verts_final[boundary_last, 1]).mean()
+        rf = self._contact_size(verts_final, boundary_last)
         self._log(f"End:    {i} iterations in {elapsed:.2f}s"
                   + (f"  (stopped: {self.stop.reason})" if end_kind == "stopped" else "")
                   + (f"  (converged: gradient norm below solver.grad_tol={cfg.solver.grad_tol:g})"
                      if converged else ""))
         self._log(f"        Area Af={Af:.5f}  (decrease: {A0 - Af:.5f})")
         self._log(f"        Volume Vf={Vf:.5f}  (deviation: {abs(V0 - Vf):.2e})")
-        self._log(f"        Contact radius rf={rf:.5f}  (target angle: {cfg.solver.contact_angle_deg:.1f} deg)")
+        self._log(f"        {size_name.capitalize()} rf={rf:.5f}  "
+                  f"(target angle: {cfg.solver.contact_angle_deg:.1f} deg)")
         self._log(f"        Solver work: {diag['evaluations']} energy/gradient evaluations, "
                   f"{diag['precond_solves']} preconditioner solves "
                   f"(method {cfg.solver.method}, preconditioner {cfg.solver.preconditioner})")

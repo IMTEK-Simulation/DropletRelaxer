@@ -34,6 +34,11 @@ Rules:
   (`DropletRelaxer.config.apply_volume_scale`, @sec-meshes). The run file keeps
   the scenario as given (`config_toml`, used for restarts) and the effective
   configuration after scaling (`config_effective`).
+- **Droplet or strip.** `mesh.geometry = "droplet"` (default) is the 3D
+  droplet; `"strip"` is a liquid ridge, periodic in $y$ with period
+  `mesh.strip_width` (@sec-strip, `examples/strip.toml`). Settings with a
+  fixed set of values and features the strip does not support yet are
+  checked when the scenario is loaded.
 - The **`[viewer]` table** belongs to DropletViewer (`DropletViewer.config.ViewerConfig`);
   the solver only stores it, so a later replay uses the same display settings.
 

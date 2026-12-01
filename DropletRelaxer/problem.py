@@ -88,17 +88,24 @@ class DropletProblem:
                       Young term -gamma_lv*cos(theta) on the base)
       gamma, kappa, use_obstacle, use_wetting, kappa_sphere
       fast            Numba adapters (RelaxKernels) or None
+      periodic        strip.Periodicity (the DOF map of the periodic strip) or
+                      None (droplet: every vertex is its own degree of freedom)
+      lap_tris, lap_edges   the dome's triangles/edges with the seam folded
+                      (slave -> master), for the Sobolev Laplacian
     """
 
     def __init__(self, verts0, tris, boundary_idx, solver_cfg, obstacle_cfg=None, V_target=None, *,
-                 anomaly_cfg=None, roughness=None, native, topology=None):
+                 anomaly_cfg=None, roughness=None, native, topology=None, periodic=None):
         self.native = native
+        self.periodic = periodic
+        # volume: origin-based for the droplet, z-flux for the periodic cell (strip.py)
+        self._volume = volume_and_grad if periodic is None else periodic.volume_and_grad
         self.n_evaluations = 0     # calls of evaluate() (energy + gradient), for the work counters
         self.solver_cfg, self.obstacle_cfg = solver_cfg, obstacle_cfg
         self.anomaly_cfg, self.roughness = anomaly_cfg, roughness
         self.tris, self.boundary_idx = tris, boundary_idx
         n_verts = self.n_verts = verts0.shape[0]
-        self.V0 = V_target if V_target is not None else volume_and_grad(verts0, tris)[0]
+        self.V0 = V_target if V_target is not None else self._volume(verts0, tris)[0]
 
         # Closed mesh (see substrate.py): the flat base on the substrate is
         # part of `tris`, but it has no dynamics of its own -- its interior
@@ -127,6 +134,13 @@ class DropletProblem:
             edges = topology.dome_edges
         self.edges = edges
         self.e0, self.e1 = e0, e1 = edges[:, 0], edges[:, 1]
+        if periodic is None:
+            self.lap_tris, self.lap_edges = dome_tris, edges
+        else:
+            # Across the seam a master's neighbours are those of its slave:
+            # the Laplacian of the periodic surface couples them directly.
+            self.lap_tris = periodic.fold_index(dome_tris)
+            self.lap_edges = unique_edges(self.lap_tris)
 
         self.kappa = kappa = np.cos(np.radians(solver_cfg.contact_angle_deg))
         self.use_obstacle = obstacle_cfg is not None and obstacle_cfg.enabled
@@ -247,7 +261,7 @@ class DropletProblem:
             A = fast.liquid_vapor_area(tri_area, lv_mask, tri_w)
         else:
             A = float(np.sum(tri_area * (lv_mask if tri_w is None else lv_mask * tri_w)))
-        V, gV = volume_and_grad(verts, tris)
+        V, gV = self._volume(verts, tris)
         terms = {"area": np.abs(gA).max()}
         energies = {"surface": float(E_area), "volume_penalty": solver_cfg.volume_penalty * (V - V0) ** 2}
 
@@ -346,6 +360,11 @@ class DropletProblem:
             else:
                 _fast.project_wetted_gradient(verts, gE, wet, sphere_center, F_sphere)
 
+        if self.periodic is not None:
+            # DOF map: a slave moves with its master, so its gradient acts on
+            # the master; the masters stay on the cut plane y = 0.
+            self.periodic.fold(gE)
+            self.periodic.project(gE)
         gE[boundary_idx, 2] = 0.0  # contact line stays on the substrate
         if has_base:
             gE[base_vert, 2] = 0.0  # ... and so does the whole base (wall constraint)
@@ -372,7 +391,10 @@ class DropletProblem:
         smooth_every = getattr(solver_cfg, "tangential_smoothing_every", 0)
         smooth_strength = getattr(solver_cfg, "tangential_smoothing_strength", 0.3)
         wet, terms = ev.wet, ev.terms
+        periodic = self.periodic
         moved = False
+        if periodic is not None:
+            periodic.sync(verts)  # slaves follow their (stepped) masters
 
         if smooth_every > 0 and i % smooth_every == 0:
             # Mesh regularization: the area flow only defines the
@@ -384,6 +406,8 @@ class DropletProblem:
             # triangles evenly sized at negligible cost.
             fixed = fixed_static | wet if wet is not None else fixed_static
             verts = tangential_smooth_step(verts, tris, adj_bin, deg, fixed, smooth_strength)
+            if periodic is not None:
+                periodic.merge_seam(verts)  # each copy saw the neighbours of its own side only
             moved = True
 
         if has_base:

@@ -55,7 +55,8 @@ ARRAYS = [
     Array("sphere_center", "field", "f8", 3, "sphere centre (NaN: no sphere)"),
     Array("force", "field", "f8", 3, "force of the liquid on the sphere (from the force balance in the solver)"),
     Array("com", "field", "f8", 3, "centre of mass of the liquid"),
-    Array("com_offset_xy", "field", "f8", 2, "COM_xy - sphere_xy (axis x = y = 0 without sphere)"),
+    Array("com_offset_xy", "field", "f8", 2,
+          "COM_xy - sphere_xy (axis x = y = 0 without sphere; dy = 0 on the periodic strip)"),
     # PointData
     Array("mean_curvature", "point", "f8", 1, "mean curvature per vertex (NaN on the flat base)"),
     Array("contact_line", "point", "u1", 1, "1 on the solid/liquid/vapor contact line on the substrate"),

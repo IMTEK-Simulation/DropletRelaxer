@@ -1,0 +1,33 @@
+# Periodic strip ("2D"): a liquid ridge on a flat substrate, periodic in y
+# with period strip_width (strip.py). One period cell is simulated; it relaxes
+# to the circular-arc cross-section with the Young contact angle.
+#
+#     droplet-view live examples/strip.toml                 # simulate and watch
+#     droplet-relax run examples/strip.toml -o strip.vtkhdf  # or run, then replay:
+#     droplet-view strip.vtkhdf
+#
+# The ridge is stable only for periods below roughly 2*pi times its radius of
+# curvature (Rayleigh-Plateau); see strip_breakup.toml for a wider cell.
+
+[mesh]
+geometry = "strip"
+strip_width = 100.0        # period in y
+target_volume = 130000.0   # liquid volume of one cell
+remesh_enabled = false     # not yet available for the strip
+
+[solver]
+contact_angle_deg = 60.0
+n_iterations = 6000
+
+[obstacle]
+enabled = false            # not yet available for the strip
+
+[roughness]
+enabled = false            # not yet available for the strip
+
+[output]
+every = 100
+
+[viewer]
+curvature_clim = [0.0, 1.0]   # a ridge is less curved than a droplet of the same volume
+strip_images = 1              # translucent periodic copies on each side
