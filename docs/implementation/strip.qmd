@@ -41,10 +41,26 @@ Only the masters are degrees of freedom. This *DOF map*
 The Sobolev Laplacian is built with the seam folded (slave indices replaced
 by their masters): a master is coupled to the neighbours on both sides of the
 cut, as on the periodic surface. The slaves' rows of $I+\alpha L$ are then
-empty and pass their (zero) gradient through. Tangential smoothing sees only
-one side of the seam per copy; afterwards each pair is set to the mean of
-the two smoothed copies (`merge_seam`). The displayed curvature adds up the
-area gradient and the vertex areas of each pair.
+empty and pass their (zero) gradient through. Tangential smoothing works on
+the periodic surface as well: the offsets $v_b-v_a$ along the mesh edges are
+correct local vectors even at the cut, so the sums of a master and its slave
+together are the master's sums on the periodic surface
+(`DropletRelaxer.strip.Periodicity.neighbour_offsets`). Smoothing each copy
+with its own side and averaging the pair instead pulled rows towards the
+seam. The displayed curvature adds up the area gradient and the vertex areas
+of each pair.
+
+**Contact lines along $y$** (numerical device). Moving a vertex *along* a
+straight contact line only redistributes the line's vertices; nothing
+physical holds their spacing. Left alone they crept apart over tens of
+thousands of iterations, the discrete area crept down with them, and a
+quasi-static step never converged. A weak spring in $y$ between neighbouring
+vertices of every contact line that runs from seam to seam (on the substrate
+and on the cylinder), $E_{\text{line}} = \tfrac12 k \sum (y_a-y_b)^2$ with
+$k = 0.2\,\gamma_{lv}$, keeps them evenly spaced. It is part of the gradient
+(energy term `line_spring`), so it is balanced within each step, but not part
+of the reported surface energy. A closed contact line (a patch on the
+cylinder that does not span the cell) gets no spring, which would contract it.
 
 ## Energy
 
@@ -72,6 +88,10 @@ shoelace formula) and $\partial \bar z_t/\partial z_i = \tfrac13$
 (`DropletRelaxer.energy.volume_zflux_and_grad`). The centre of mass uses the
 fluxes of $xz\,\mathbf e_z$, $yz\,\mathbf e_z$ and $\tfrac12 z^2\mathbf e_z$
 (`DropletRelaxer.energy.center_of_mass_zflux`).
+
+**Per-vertex penalties** (substrate penetration, collision with the cylinder)
+count each seam pair once: the copy of a seam point is the same point of the
+periodic surface.
 
 **Volume penalty per length.** For the droplet the penalty constant is
 rescaled with $s^{-4}$ (`DropletRelaxer.config.apply_volume_scale`). For the
@@ -114,14 +134,74 @@ Strips coarser than about 12 columns diverge at the default learning rate.
 A droplet with very few rings does the same: the volume mode stiffens as
 the mesh coarsens.
 
+## The cylinder {#sec-strip-cylinder}
+
+On the strip the obstacle (`[obstacle]`) is a cylinder whose axis runs along
+$y$ through $(x, z)$ of the obstacle centre; it spans the whole cell, so its
+ends never touch the liquid, and its $y$-position does not matter. It moves
+along the same path as the sphere (`center_start` to `center_end`, linearly
+or in quasi-static steps). Every distance to it is measured in the $x$-$z$
+plane (`DropletRelaxer.obstacle.cylinder_offset`); collision and adhesion
+are the penalties of @eq-sphere-penalty with that distance.
+
+**Wetted patch.** A vertex within the snap distance of the cylinder is
+wetted, as for the sphere; the patch is the largest connected component *on
+the periodic surface* (`DropletRelaxer.wetting.compute_wetted_set_cylinder`).
+It is usually a band across the cell, which the seams cut into pieces. The
+contact line is therefore kept as the set of directed boundary edges of the
+patch (each oriented like its wetted triangle), not as one ordered loop;
+`wetted_loop` holds them as vertex pairs. The seam edges of the patch close
+its pieces within the cell.
+
+**Young term on the cylinder.** The cylinder is developable: with
+$s = R\varphi$ (arc length around the axis) it is the plane $(s, y)$. The
+wetted area is therefore exactly $R$ times the shoelace area in
+$(\varphi, y)$, summed over the boundary edges,
+$$
+A_{\text{cyl}} = R\,\Big|\sum_{(a,b)} \tfrac12\,(\varphi_a y_b - \varphi_b y_a)\Big|,
+\qquad E = -\gamma_{lv}\cos\theta_{\text{cyl}}\,A_{\text{cyl}},
+$$ {#eq-cylinder-wetting}
+exact for edges that are straight in $(\varphi, y)$, with an analytic
+gradient (`DropletRelaxer.wetting.cylinder_wetted_area_and_grad`). $\varphi$ is
+measured from the mean direction of the patch only to keep the branch cut
+away from it; since every piece of the boundary is closed, a constant shift
+of $\varphi$ does not change the sum. (On the sphere the corresponding term
+uses the solid angle and a finite-difference gradient.)
+
+**Force.** As for the sphere, the force on the cylinder is the sum of the
+collision and wetting gradients and the constraint reaction on the wetted
+vertices; it has no $y$-component. Checked: without wetting it equals
+$-\partial E/\partial \mathbf c$ to $10^{-5}$; with wetting, $F_z$ equals the
+derivative of the *equilibrium* energy with respect to the cylinder height
+within $1.3\%$ ($\theta_{\text{cyl}} = 60^\circ$) and $2\%$ ($90^\circ$)
+(slow test in `test/test_strip_cylinder.py`). On the homogeneous substrate
+the ridge follows a cylinder that moves sideways as a whole: the centre of
+mass stays under the axis and $F_x \approx 0$, and the energy does not change
+with the position.
+
+**Held vertices.** Wetted vertices are kept on the cylinder (projection after
+every step). After the preconditioner, which spreads components into
+constrained directions, the radial part of the search direction is removed on
+them, and on the interior of the patch the whole direction: the interior is
+placed by its contact line (smoothing and snapping), as the base interior of
+the droplet is placed by the ring
+(`DropletRelaxer.problem.DropletProblem.constrain_direction`). Without that, a
+step that the projection undoes in every iteration kept the largest vertex
+move above `quasi.tol_step`. Vertices on the cylinder are smoothed tangentially
+to it.
+
+`examples/strip_cylinder.toml` dips a cylinder of radius 20 into the default
+ridge and drags it 30 units sideways in quasi-static steps.
+
 **Not yet available with the strip** (refused when the scenario is loaded):
-remeshing, the obstacle, the wettability anomaly and roughness. A restart
-takes the seam pairs from the start mesh, which is possible because the
-strip is not remeshed.
+remeshing, the wettability anomaly and roughness. A restart takes the seam
+pairs from the start mesh, which is possible because the strip is not
+remeshed.
 
 ## Display
 
 The viewer draws the two contact lines as open lines, centres the camera
 and the substrate grid on the cell, and draws `strip_images` translucent
 periodic copies on each side (`[viewer]` table). The copies share the
-cell's mesh and follow every frame.
+cell's mesh and follow every frame. The cylinder is drawn closed over the
+cell and its copies, its contact lines without the seam edges.

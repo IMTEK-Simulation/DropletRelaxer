@@ -90,13 +90,14 @@ def wetted_loop_indices(cfg, verts, tris, sphere_center):
     return wetted_boundary_loop(wet, tris, verts, sphere_center)
 
 
-def format_frame_table(frames):
+def format_frame_table(frames, body="sphere"):
     """Console table of quasi-static frames (one per sphere step): tip
     position, iterations used by the step, whether it converged, surface free
-    energy and the force of the liquid on the sphere."""
+    energy and the force of the liquid on the sphere (`body`: its name in the
+    heading, "cylinder" on the strip)."""
     if not frames:
         return ""
-    lines = ["Equilibrium frames (tip position, force of the liquid on the sphere):",
+    lines = [f"Equilibrium frames (tip position, force of the liquid on the {body}):",
              f"{'x':>8}{'y':>8}{'z':>8}{'step its':>10}{'conv':>6}{'energy':>14}{'Fx':>11}{'Fy':>11}{'Fz':>11}"]
     for f in frames:
         c, F = f.sphere_center, f.force
