@@ -4,7 +4,9 @@
 The Sobolev preconditioner replaces the L2 gradient by the gradient in the
 H1-type metric (I + alpha L): direction = (I + alpha L)^-1 gE, componentwise,
 with L the graph Laplacian of the dome (built once per topology, factorized
-once per relax() call).
+once per relax() call). On the periodic strip the seam is folded (a master
+is connected to the neighbours of its slave); the slaves' rows are then
+empty and pass their (zero) gradient through unchanged.
 """
 
 import numpy as np
@@ -21,9 +23,9 @@ class SobolevPreconditioner:
     def __init__(self, problem, alpha):
         n = problem.n_verts
         if problem.native:
-            L = build_laplacian(n, problem.dome_tris)
+            L = build_laplacian(n, problem.lap_tris)
         else:
-            L = _fast.laplacian_fast(n, problem.edges)
+            L = _fast.laplacian_fast(n, problem.lap_edges)
         M = (sp.identity(n, format="csr") + alpha * L).tocsc()
         self._solve = spla.factorized(M)
         self.n_solves = 0          # sparse solves so far, for the work counters

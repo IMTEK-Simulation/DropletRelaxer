@@ -256,7 +256,8 @@ class SolverConfig:
     """Weight k in E(x) = Area(x) + k * (Volume(x) - V0)^2.
     Larger = stronger penalty on volume deviation (more accurate
     volume conservation), but too large a value can make the
-    optimization numerically unstable."""
+    optimization numerically unstable. Rescaled with the mesh, and for the
+    periodic strip per cell length (config.apply_volume_scale)."""
 
     n_iterations: int = 1000000
     """Maximum total number of iterations (safety limit). In quasi-static mode
@@ -611,12 +612,23 @@ def apply_volume_scale(cfg, mesh_scale):
     the area gradient with a dimensionless k.
 
     Display values (substrate size, curvature colour limits) belong to the
-    viewer, which applies the same factor itself (RunInfo.mesh_scale)."""
+    viewer, which applies the same factor itself (RunInfo.mesh_scale).
+
+    Periodic strip (mesh.geometry = "strip"): `mesh_scale` scales the cross
+    section only, the cell width is strip_width. The penalty then acts per
+    cell length: volume_penalty is further divided by the cell width in
+    units of the start half width, strip_width / (mesh_scale * radius).
+    Without that the volume mode would stiffen in proportion to the width
+    (the cell volume and the number of vertices both grow with it), and a
+    wide cell would oscillate at the default learning_rate; with it the
+    relative volume deficit at equilibrium does not depend on the width."""
     cfg = copy.deepcopy(cfg)
     if mesh_scale != 1.0:
         cfg.solver.volume_penalty /= mesh_scale ** 4
         cfg.obstacle.wetting_snap_distance *= mesh_scale
         cfg.obstacle.capture_radius *= mesh_scale
+    if cfg.mesh.geometry == "strip":
+        cfg.solver.volume_penalty /= cfg.mesh.strip_width / (mesh_scale * cfg.mesh.radius)
     return cfg
 
 

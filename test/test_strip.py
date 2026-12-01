@@ -147,3 +147,61 @@ def test_strip_rejects_features_it_does_not_support_yet():
         loads('[mesh]\ngeometry = "cube"\n')
     with pytest.raises(ConfigError, match="strip_width > 0"):
         loads(text.replace("remesh_enabled = false", "remesh_enabled = false\nstrip_width = 0.0"))
+
+
+# -- solver: DOF map -----------------------------------------------------------
+
+def _strip_problem(native=True, angle=70.0):
+    from DropletRelaxer.config import SolverConfig
+    from DropletRelaxer.problem import DropletProblem
+    v, t, b, p = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    v = wobbly(v, p, 0.03, seed=1)
+    v[b, 2] = 0.0
+    sc = SolverConfig(contact_angle_deg=angle, volume_penalty=3.0)
+    V0 = 1.1 * volume_zflux_and_grad(v, t)[0]
+    return v, t, b, p, DropletProblem(v, t, b, sc, None, V_target=V0, native=native, periodic=p)
+
+
+def test_strip_gradient_is_the_derivative_of_the_periodic_energy(backend):
+    # Moving a master moves its slave: the folded gradient is the derivative of
+    # the energy along every remaining degree of freedom (the masters' x and z,
+    # all coordinates of the interior, x and y on the contact lines).
+    v, t, b, p, problem = _strip_problem(native=backend == "native")
+    ev = problem.evaluate(v.copy(), None, 1)
+    assert set(ev.energies) == {"surface", "volume_penalty", "wall", "substrate"}
+
+    def E(x):
+        return problem.evaluate(p.sync(x.reshape(v.shape).copy()), None, 1).E
+
+    free = np.ones(v.shape, bool)
+    free[b, 2] = False
+    free[p.masters, 1] = False
+    free[p.slaves] = False
+    idx = np.flatnonzero(free.ravel())[::7]
+    fd = fd_gradient(E, v, idx=idx).ravel()[idx]
+    assert rel_err(ev.gE.ravel()[idx], fd) < 1e-6
+    assert not ev.gE[p.slaves].any() and not ev.gE[p.masters, 1].any()
+
+
+def test_strip_relaxation_keeps_the_seam_and_matches_across_backends():
+    from DropletRelaxer import _fast
+    from DropletRelaxer.config import SolverConfig
+    from DropletRelaxer.mesh import build_dof_mask
+    from DropletRelaxer.solver import relax
+
+    v, t, b, p = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    cfg = SolverConfig(n_iterations=60, contact_angle_deg=60.0, volume_penalty=3.0)
+    runs = {}
+    for native in (True, False):
+        if not native and not _fast.numba_available():
+            continue
+        with _fast.kernel_mode(native=native):
+            runs[native] = list(relax(v, t, b, build_dof_mask(len(v), b), cfg, periodic=p))
+    for out in runs[True]:
+        u = out[1]
+        assert np.array_equal(u[p.slaves], u[p.masters] + p.shift) and not u[p.masters, 1].any()
+        assert not u[b, 2].any()
+    assert runs[True][-1][2] < runs[True][0][2]                  # the area decreased
+    if False in runs:
+        for x, y in zip(runs[True], runs[False]):
+            assert np.array_equal(x[1], y[1]) and x[2] == y[2] and x[3] == y[3]
