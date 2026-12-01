@@ -69,8 +69,17 @@ zero), not a numerical tolerance. For a shortcut with no equivalent numerical
 intermediate, they compare the resulting decision. Seeded cases exercise
 reduction sizes, thresholds one representable step to either side, and tied
 edge candidates. A short moving-sphere test compares each yielded solver state
-and force. A separate slow quasi-static test compares every recorded frame,
-remesh event and the final state for the moving-sphere reference scenario.
+and force. A separate slow quasi-static test runs the moving-sphere reference
+scenario on both backends. It always requires the same physical result: every
+recorded frame at the same sphere position with energy, area, volume and force
+within the portable tolerances of the reference runs, and the same final state.
+With `DROPLET_REFERENCE_HASH=1` it also compares every frame, remesh event and
+the final state bit for bit. Over a whole run a single last-bit difference can
+flip a remesh decision and change the path: on a CI runner the two backends
+reached the same end state with 56 and 64 remeshings after 14500 iterations,
+which could not be reproduced locally with the same NumPy, SciPy and Numba
+versions, Python 3.13 and several emulated CPU feature sets, while all kernel
+tests there passed bit for bit.
 
 Both paths run on the same dependency build in these comparisons. Passing
 checks establish bit-for-bit parity for the tested cases, not a proof for

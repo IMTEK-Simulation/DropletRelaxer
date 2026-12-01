@@ -89,13 +89,16 @@ parity test:
 ```bash
 pip install -e ".[test,fast]"
 python -m pytest test
-python -m pytest test/test_reference.py::test_moving_sphere_backends_match_bit_for_bit
+python -m pytest test/test_reference.py::test_moving_sphere_backends_agree
 ```
 
 The parity tests compare both backends on the same dependency build rather
-than relying on a stored hash. CI runs the shorter parity tests in its Numba
-job and the full quasi-static comparison in the slow job (nightly, on demand,
-or with the `slow` pull-request label).
+than relying on a stored hash. The kernel tests are always bit for bit; the
+full quasi-static comparison requires the same physical result, and bit
+identity only with `DROPLET_REFERENCE_HASH=1` (over a whole run one last-bit
+difference can flip a remesh decision on some machines). CI runs the shorter
+parity tests in its Numba job and the full quasi-static comparison in the slow
+job (nightly, on demand, or with the `slow` pull-request label).
 
 ## Repository layout
 
