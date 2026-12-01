@@ -8,12 +8,11 @@ simply run it through to the end.
 """
 
 import numpy as np
-import scipy.sparse as sp
-import scipy.sparse.linalg as spla
 
 from . import _fast
-from .energy import area_and_grad, build_laplacian, row_norm
+from .energy import area_and_grad, row_norm
 from .mesh import tangential_smooth_step
+from .preconditioner import SobolevPreconditioner
 from .problem import DropletProblem, SolverDiverged  # noqa: F401 (SolverDiverged re-exported)
 from .obstacle import sphere_center_at
 
@@ -64,9 +63,9 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
                              anomaly_cfg=anomaly_cfg, roughness=roughness, native=native, topology=_topology)
     n_verts, V0 = problem.n_verts, problem.V0
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter
-    has_base, dome_tris = problem.has_base, problem.dome_tris
+    has_base = problem.has_base
     use_obstacle = problem.use_obstacle
-    edges, e0, e1 = problem.edges, problem.e0, problem.e1
+    e0, e1 = problem.e0, problem.e1
     adj, deg, adj_bin = problem.adj, problem.deg, problem.adj_bin
     lv_mask = problem.lv_mask
     embedder, base_int = problem.embedder, problem.base_int
@@ -74,12 +73,7 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
     if native:
         _eid_sorted, _starts, _verts_with_edges = problem.eid_sorted, problem.starts, problem.verts_with_edges
 
-    if native:
-        L = build_laplacian(n_verts, dome_tris)
-    else:
-        L = _fast.laplacian_fast(n_verts, edges)
-    M = (sp.identity(n_verts, format="csr") + solver_cfg.sobolev_alpha * L).tocsc()
-    solve = spla.factorized(M)
+    precond = SobolevPreconditioner(problem, solver_cfg.sobolev_alpha)
 
     n_iters = max(solver_cfg.n_iterations, 1)
     max_step_frac = getattr(solver_cfg, "max_step_fraction", 0.0)
@@ -122,7 +116,7 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
             continue
 
         # Sobolev smoothing: (I + alpha*L)^-1 * gradient, componentwise
-        g_smooth = solve(np.ascontiguousarray(gE))  # one call for all 3 columns
+        g_smooth = precond.apply(gE)
 
         if fast is None:
             g_smooth[boundary_idx, 2] = 0.0
