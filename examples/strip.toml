@@ -2,11 +2,12 @@
 # with period strip_width (strip.py). One period cell is simulated; it relaxes
 # to the circular-arc cross-section with the Young contact angle.
 #
-#     droplet-relax run examples/strip.toml -o strip.vtkhdf
+#     droplet-view live examples/strip.toml                 # simulate and watch
+#     droplet-relax run examples/strip.toml -o strip.vtkhdf  # or run, then replay:
+#     droplet-view strip.vtkhdf
 #
 # The ridge is stable only for periods below roughly 2*pi times its radius of
-# curvature (Rayleigh-Plateau); in wider cells it starts to break up into
-# droplets, which the strip mesh cannot follow.
+# curvature (Rayleigh-Plateau); see strip_breakup.toml for a wider cell.
 
 [mesh]
 geometry = "strip"
@@ -25,4 +26,8 @@ enabled = false            # not yet available for the strip
 enabled = false            # not yet available for the strip
 
 [output]
-every = 200
+every = 100
+
+[viewer]
+curvature_clim = [0.0, 1.0]   # a ridge is less curved than a droplet of the same volume
+strip_images = 1              # translucent periodic copies on each side

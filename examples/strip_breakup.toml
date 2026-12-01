@@ -1,0 +1,32 @@
+# Rayleigh-Plateau instability of a liquid ridge: at 90 deg the ridge is half
+# of a free liquid cylinder, which is unstable to perturbations longer than
+# 2*pi*R. Here the cell (W = 250) is longer than that (R ~ 29), so the
+# straight start ridge does not stay straight: it gathers into one droplet
+# per period, which the viewer shows cut by the seam (one half at each end of
+# the cell). The last thin neck between the droplets cannot pinch off on this
+# mesh: the two contact lines are squeezed together instead.
+#
+#     droplet-view live examples/strip_breakup.toml
+
+[mesh]
+geometry = "strip"
+strip_width = 250.0
+target_volume = 325000.0   # same cross-section as strip.toml (1300 per unit length)
+remesh_enabled = false
+
+[solver]
+contact_angle_deg = 90.0
+n_iterations = 12000
+
+[obstacle]
+enabled = false
+
+[roughness]
+enabled = false
+
+[output]
+every = 100
+
+[viewer]
+curvature_clim = [0.0, 1.0]
+strip_images = 1
