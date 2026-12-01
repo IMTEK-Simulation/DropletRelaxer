@@ -232,7 +232,7 @@ def substrate_penetration_energy_and_grad(verts, stiffness):
     return stiffness * np.sum(z[below] ** 2), grad
 
 
-def mean_curvature(verts, tris, boundary_idx=None):
+def mean_curvature(verts, tris, boundary_idx=None, periodic=None):
     """|H| per vertex, approximated from the area gradient:
     grad_A ~= 2*H*n*A_mixed  =>  H ~= |grad_A| / (2*A_mixed).
 
@@ -245,7 +245,11 @@ def mean_curvature(verts, tris, boundary_idx=None):
     `boundary_idx` is given, those vertices' displayed curvature is
     replaced by the average of their interior neighbors instead, so
     the coloring reflects the actual surface shape rather than this
-    discretization artifact."""
+    discretization artifact.
+
+    `periodic` (strip.Periodicity): on the periodic strip the seam vertices
+    have complete fans only together with their copy, so the area gradient
+    and the vertex areas of each seam pair are added up first."""
     n_verts = verts.shape[0]
     # With a closed mesh (see substrate.py) only the free liquid/vapor
     # surface (the dome) has a curvature: the flat base is left out, and
@@ -257,7 +261,12 @@ def mean_curvature(verts, tris, boundary_idx=None):
     A_mixed = np.zeros(n_verts)
     for col in range(3):
         np.add.at(A_mixed, tris[:, col], tri_area / 3.0)
+    if periodic is not None:
+        periodic.fold(gradA)
+        A_mixed[periodic.masters] += A_mixed[periodic.slaves]
     H = np.linalg.norm(gradA, axis=1) / (2 * np.maximum(A_mixed, 1e-12))
+    if periodic is not None:
+        H[periodic.slaves] = H[periodic.masters]
 
     if boundary_idx is not None and len(boundary_idx) > 0:
         H = _replace_boundary_curvature(H, tris, boundary_idx, n_verts)

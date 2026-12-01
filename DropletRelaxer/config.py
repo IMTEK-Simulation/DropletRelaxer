@@ -47,7 +47,9 @@ class MeshConfig:
     strip_n_across: int = 16
     """geometry = "strip": number of mesh columns across the ridge, from one
     contact line to the other. The number of rows along y follows from it
-    (near-equilateral triangles, an even number >= 4)."""
+    (near-equilateral triangles, an even number >= 4). Below about 12 the
+    default learning_rate is too large for the volume penalty (as for a
+    droplet with very few rings) and the relaxation diverges."""
 
     mesh_type: str = "disk"
     """"disk": quasi-uniform concentric-ring mesh, valence 6 everywhere

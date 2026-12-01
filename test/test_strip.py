@@ -205,3 +205,90 @@ def test_strip_relaxation_keeps_the_seam_and_matches_across_backends():
     if False in runs:
         for x, y in zip(runs[True], runs[False]):
             assert np.array_equal(x[1], y[1]) and x[2] == y[2] and x[3] == y[3]
+
+
+# -- driver, run file, restart ---------------------------------------------------
+
+def driver_cfg(angle=60.0, n_iterations=400, **mesh):
+    cfg = strip_cfg(**mesh)
+    cfg.solver.contact_angle_deg = angle
+    cfg.solver.n_iterations = n_iterations
+    cfg.output.every = 100
+    cfg.output.checkpoint_every = 100
+    return cfg
+
+
+def test_driver_runs_the_strip_and_restarts_bit_identically(tmp_path):
+    from DropletRelaxer.driver import Driver
+    from DropletRelaxer.io.reader import RunFile
+    from DropletRelaxer.io.writer import H5Writer
+    from test_driver import Recorder
+    from test_io import Kill, assert_frames_equal
+
+    cfg = driver_cfg(strip_n_across=12)
+    rec = Recorder()
+    full = Driver(cfg, sinks=[rec]).run()
+    assert rec.status.reason == "finished"
+    assert full["iteration"] == 400 and full["remeshes"] == 0 and full["evaluations"] == 400
+    f = rec.frames[-1]
+    assert f.curvature.shape == (len(f.verts),) and np.all(np.isfinite(f.curvature))
+
+    path = str(tmp_path / "strip.vtkhdf")
+    writer = H5Writer(path)
+    with pytest.raises(KeyboardInterrupt):
+        Driver(cfg, sinks=[writer, Kill(250)]).run()
+    writer.f.close()
+    with RunFile(path) as rf:
+        ck = rf.checkpoint()
+        cfg_file, _ = rf.config()
+        assert ck["iteration"] == 200 and cfg_file.mesh.geometry == "strip"
+    res = Driver(cfg_file, sinks=[H5Writer(path, append=True)], restart=ck).run()
+    assert np.array_equal(res["verts"], full["verts"]) and res["energy"] == full["energy"]
+    with RunFile(path) as rf:
+        assert rf.status == "finished" and len(rf) == len(rec.frames)
+        for a, b in zip(rec.frames, rf.frames()):
+            assert_frames_equal(a, b)
+
+
+def test_driver_refuses_an_unsupported_strip_config():
+    from DropletRelaxer.driver import Driver
+    cfg = driver_cfg()
+    cfg.mesh.remesh_enabled = True
+    with pytest.raises(ConfigError, match="mesh.remesh_enabled"):
+        Driver(cfg).run()
+
+
+def ridge(theta_deg, area):
+    """Circular-arc cross-section of `area` with contact angle theta:
+    (radius of curvature R, half width a, height h)."""
+    th = np.radians(theta_deg)
+    R = np.sqrt(area / (th - np.sin(th) * np.cos(th)))
+    return R, R * np.sin(th), R * (1 - np.cos(th))
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("angle", [45.0, 90.0, 120.0])
+def test_strip_relaxes_to_the_circular_arc(angle):
+    # Equilibrium of a ridge with free contact lines: a cross-section of
+    # constant curvature (a circular arc) meeting the substrate at the Young
+    # angle, the same at every y. Half width, height and curvature against the
+    # arc of the same cross-section area (the cell volume / W). The errors are
+    # discretization errors: they drop by 4x when strip_n_across is doubled.
+    from DropletRelaxer.driver import Driver
+    from test_driver import Recorder
+
+    rec = Recorder()
+    res = Driver(driver_cfg(angle, n_iterations=6000), sinks=[rec]).run()
+    f = rec.frames[-1]
+    v, b = f.verts, f.boundary_idx
+    R, a, h = ridge(angle, res["volume"] / 100.0)
+    assert res["contact_radius"] == pytest.approx(a, rel=1.2e-2)
+    assert v[:, 2].max() == pytest.approx(h, rel=5e-3)
+    # straight: the contact lines and the crest do not vary along y
+    half = len(b) // 2
+    assert np.ptp(v[b[:half], 0]) < 1e-2 * a and np.ptp(v[b[half:], 0]) < 1e-2 * a
+    # mean curvature 1/(2R) everywhere on the free surface, seam included
+    inner = np.setdiff1d(np.arange(len(v)), b)
+    assert np.median(f.curvature[inner]) == pytest.approx(1 / (2 * R), rel=5e-3)
+    assert np.max(np.abs(f.curvature[inner] * 2 * R - 1)) < 0.1
+    assert res["volume"] == pytest.approx(130000.0, rel=0.02)
