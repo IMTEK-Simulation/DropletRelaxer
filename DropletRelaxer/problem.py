@@ -39,6 +39,24 @@ class Evaluation:
     wet: Optional[np.ndarray]      # vertices on the sphere (bool mask) or None without contact
     wetted_loop: Optional[np.ndarray]  # contact loop on the sphere (vertex indices) or None
     tri_w: Optional[np.ndarray]    # per-triangle factor (0 on the wetted patch) or None
+    energies: dict                 # value of every active energy term (see `E`), in assembly order
+
+    @property
+    def E(self):
+        """Total energy whose gradient is `gE` (before the projections):
+        the surface free energy (`E_surface`) plus the volume, substrate and
+        sphere-contact penalties. On wetted vertices the sphere-contact
+        gradient is dropped (they are held on the sphere) while its energy
+        is kept; that term does not vary to first order along the sphere,
+        so E and gE agree along every direction the constraints allow."""
+        return float(sum(self.energies.values()))
+
+    @property
+    def E_surface(self):
+        """Physical surface free energy only (no penalties): the value
+        analysis.surface_free_energy reports, up to rounding."""
+        return float(sum(v for k, v in self.energies.items()
+                         if k in ("surface", "wall", "anomaly", "roughness", "wetting")))
 
 
 class SolverDiverged(RuntimeError):
@@ -219,7 +237,7 @@ class DropletProblem:
                            f"of passing through it", {"wetted_vertices": float(wet.sum())})
 
         w = tri_w0 if tri_w is None else tri_w0 * tri_w
-        _, gA, tri_area = area_and_grad(verts, tris, w, base_tri if has_base else None)
+        E_area, gA, tri_area = area_and_grad(verts, tris, w, base_tri if has_base else None)
         # `A` = geometric liquid/vapor area (dome, wetted sphere patch
         # excluded); the energy is gamma_lv * A (+ the wetting terms).
         if fast is not None:
@@ -228,6 +246,7 @@ class DropletProblem:
             A = float(np.sum(tri_area * (lv_mask if tri_w is None else lv_mask * tri_w)))
         V, gV = volume_and_grad(verts, tris)
         terms = {"area": np.abs(gA).max()}
+        energies = {"surface": float(E_area), "volume_penalty": solver_cfg.volume_penalty * (V - V0) ** 2}
 
         gE = gA + 2 * solver_cfg.volume_penalty * (V - V0) * gV
         terms["volume"] = np.abs(gV).max() * 2 * solver_cfg.volume_penalty * abs(V - V0)
@@ -241,15 +260,17 @@ class DropletProblem:
             # free-sliding) contact line toward the target contact
             # angle instead of the neutral (90 deg) default. (With a base
             # mesh this term is carried by the base triangles' weight.)
-            _, gW = substrate_wall_energy_and_grad(verts, boundary_idx, kappa)
+            E_wall, gW = substrate_wall_energy_and_grad(verts, boundary_idx, kappa)
             gE = gE + gamma * gW
+            energies["wall"] = gamma * E_wall
 
         if anomaly_cfg is not None and getattr(anomaly_cfg, "enabled", False):
             # Circular wettability anomaly: extra Young term (kappa_a - kappa)
             # on the contact-line vertices only (anomaly.py); independent of
             # the sphere, so no contribution to the force on the sphere.
-            _, gAn = anomaly_wall_energy_and_grad(verts, boundary_idx, anomaly_cfg, gamma, kappa)
+            E_an, gAn = anomaly_wall_energy_and_grad(verts, boundary_idx, anomaly_cfg, gamma, kappa)
             gE = gE + gAn
+            energies["anomaly"] = E_an
             terms["anomaly"] = np.abs(gAn).max()
 
         if roughness is not None:
@@ -257,18 +278,20 @@ class DropletProblem:
             # term delta_kappa(x, y) on the wetted substrate area, evaluated as
             # an exact contact-line flux; acts on the contact-line vertices only
             # and is independent of the sphere (no force on the sphere).
-            _, gRo = roughness.energy_and_grad(verts, boundary_idx, gamma)
+            E_ro, gRo = roughness.energy_and_grad(verts, boundary_idx, gamma)
             gE = gE + gRo
+            energies["roughness"] = E_ro
             terms["roughness"] = np.abs(gRo).max()
 
         if solver_cfg.substrate_stiffness > 0:
-            _, gP = substrate_penetration_energy_and_grad(verts, solver_cfg.substrate_stiffness)
+            E_pen, gP = substrate_penetration_energy_and_grad(verts, solver_cfg.substrate_stiffness)
             gE = gE + gP
+            energies["substrate"] = E_pen
             terms["substrate"] = np.abs(gP).max()
 
         F_sphere = np.zeros(3)  # force of the liquid on the sphere (diag["force"])
         if use_obstacle:
-            _, gS = sphere_contact_energy_and_grad(
+            E_sph, gS = sphere_contact_energy_and_grad(
                 verts, sphere_center, obstacle_cfg.radius,
                 obstacle_cfg.collision_stiffness, obstacle_cfg.adhesion_strength,
                 obstacle_cfg.capture_radius,
@@ -277,6 +300,7 @@ class DropletProblem:
                 gS[wet] = 0.0  # wetted vertices are held ON the sphere by projection below
             gE = gE + gS
             terms["sphere"] = np.abs(gS).max()
+            energies["sphere"] = E_sph
             # Force on the sphere (virtual work, F = -dE/dc): the collision
             # penalty depends on (v - c), so F = +sum_i gS_i (Newton pair of
             # the push-out force -gS_i on the vertices).
@@ -284,10 +308,11 @@ class DropletProblem:
 
         if wetted_loop is not None:
             if abs(kappa_sphere) > 1e-12:
-                _, gWet = sphere_wetting_energy_and_grad(
+                E_wet, gWet = sphere_wetting_energy_and_grad(
                     verts, wetted_loop, sphere_center, obstacle_cfg.radius, kappa_sphere)
                 gE = gE + gamma * gWet
                 terms["wetting"] = np.abs(gWet).max()
+                energies["wetting"] = gamma * E_wet
                 # The Young term depends on the directions (v_i - c) only, so
                 # dE/dc = -sum_i dE/dv_i: F = +gamma * sum_i gWet_i.
                 F_sphere += gamma * gWet.sum(axis=0)
@@ -323,4 +348,4 @@ class DropletProblem:
             gE[base_vert, 2] = 0.0  # ... and so does the whole base (wall constraint)
 
         return Evaluation(gE=gE, A=A, V=V, terms=terms, F_sphere=F_sphere, wet=wet, wetted_loop=wetted_loop,
-                          tri_w=tri_w)
+                          tri_w=tri_w, energies=energies)

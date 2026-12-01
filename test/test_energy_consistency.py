@@ -99,3 +99,84 @@ def test_reported_energy_depends_on_the_contact_angle_for_the_open_mesh():
     for angle in (60.0, 120.0):
         assert energies[False, angle] == pytest.approx(energies[True, angle], rel=1e-12)
     assert energies[False, 60.0] < energies[False, 120.0]
+
+
+# -- DropletProblem.evaluate: E and gE from one place --------------------------------
+
+
+def _problem(cfg, v, t, b, V_target, roughness=None):
+    from DropletRelaxer import _fast
+    from DropletRelaxer.problem import DropletProblem
+    return DropletProblem(v, t, b, cfg.solver, cfg.obstacle, V_target, anomaly_cfg=cfg.anomaly,
+                          roughness=roughness, native=_fast.use_native_kernels())
+
+
+def _sphere_state(wetting, n_iter=300):
+    """A scaled drop after a few hundred iterations with the sphere pushed
+    into its top (with or without wetting), so that the contact terms are
+    active."""
+    cfg = static_cfg(120.0, sphere=True, n_iter=n_iter)
+    cfg.obstacle.wetting_enabled = wetting
+    cfg.obstacle.wetting_contact_angle_deg = 60.0
+    v, t, b, mask, V0 = scaled_setup(cfg)
+    zc = float(v[:, 2].max()) + cfg.obstacle.radius - 3.0        # sphere bottom 3 below the apex
+    cfg.obstacle.center_start = cfg.obstacle.center_end = (0.0, 0.0, zc)
+    out = list(relax(v.copy(), t, b, mask, cfg.solver, cfg.obstacle, V_target=V0))
+    return cfg, out[-1], t, b, V0
+
+
+@pytest.mark.parametrize("case", ["closed", "open", "anomaly", "roughness", "wetting-sphere"])
+def test_evaluate_energy_matches_the_reported_energy(backend, case):
+    from DropletRelaxer.roughness import make_roughness_field
+    roughness = None
+    if case == "wetting-sphere":
+        cfg, (_, v, A, _, c, loop), t, b, V0 = _sphere_state(wetting=True)
+        assert loop is not None                          # really in wetting contact
+    else:
+        cfg, v, t, b, _, V0 = _setup(case != "open", 120.0, anomaly=case == "anomaly")
+        c = None
+        if case == "roughness":
+            ring = v[b, :2]
+            edge = float(np.linalg.norm(np.roll(ring, -1, axis=0) - ring, axis=1).mean())
+            cfg.roughness.enabled = True
+            roughness = make_roughness_field(cfg.roughness, edge, float(np.cos(np.radians(120.0))))
+    ev = _problem(cfg, v, t, b, V0, roughness).evaluate(v, c, 1)
+    loop = ev.wetted_loop
+    reported = surface_free_energy(cfg, v, t, b, ev.A, c, loop, roughness)
+    assert ev.E_surface == pytest.approx(reported, rel=1e-12)
+    expected_terms = {"surface", "volume_penalty", "substrate"} | {
+        "open": {"wall"}, "anomaly": {"anomaly"}, "roughness": {"roughness"},
+        "wetting-sphere": {"sphere", "wetting"}}.get(case, set())
+    assert set(ev.energies) == expected_terms
+
+
+@pytest.mark.parametrize("closed", [True, False], ids=["closed-mesh", "open-mesh"])
+def test_evaluate_gradient_is_the_derivative_of_E_with_sphere_contact(backend, closed, rng):
+    # Sphere pressed into the drop (no wetting: the collision penalty is
+    # active) and part of the surface pushed below the substrate (penetration
+    # penalty active): E and gE of evaluate() must agree along every free
+    # direction.
+    cfg = static_cfg(120.0, sphere=True)
+    cfg.obstacle.wetting_enabled = False
+    v, t, b, _, V0 = scaled_setup(cfg)
+    c = np.array([0.0, 0.0, float(v[:, 2].max()) + cfg.obstacle.radius - 3.0])   # apex 3 inside the sphere
+    if not closed:
+        from DropletRelaxer.substrate import strip_base
+        v, t, b = strip_base(v, t, b)
+    v = v.copy()
+    inner = np.setdiff1d(np.arange(len(v)), b)
+    low = inner[np.argsort(v[inner, 2])[:5]]
+    v[low, 2] = -0.05                                    # a few vertices below z = 0
+    problem = _problem(cfg, v, t, b, 1.02 * V0)
+    ev = problem.evaluate(v, np.asarray(c), 1)
+    assert ev.energies["sphere"] > 0 and ev.energies["substrate"] > 0
+    free = np.ones_like(v, dtype=bool)
+    free[b, 2] = False
+    if closed:
+        free[problem.base_int] = False
+    h = 1e-5 * float(np.abs(v).max())
+    for _ in range(3):
+        d = np.where(free, rng.standard_normal(v.shape), 0.0)
+        d /= np.linalg.norm(d)
+        fd = (problem.evaluate(v + h * d, c, 1).E - problem.evaluate(v - h * d, c, 1).E) / (2 * h)
+        assert np.sum(ev.gE * d) == pytest.approx(fd, rel=1e-5, abs=1e-7 * np.abs(ev.gE).max())
