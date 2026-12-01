@@ -18,10 +18,10 @@ from .energy import (
 )
 from .mesh import tangential_smooth_step
 from .anomaly import anomaly_wall_energy_and_grad
-from .substrate import base_triangle_mask, BaseEmbedder
+from .problem import DropletProblem
 from .obstacle import sphere_center_at, sphere_contact_energy_and_grad
 from .wetting import (
-    unique_edges, compute_wetted_set, wetted_boundary_loop, sphere_wetting_energy_and_grad,
+    compute_wetted_set, wetted_boundary_loop, sphere_wetting_energy_and_grad,
 )
 
 
@@ -81,93 +81,32 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
         return
 
     native = _fast.use_native_kernels()
-    n_verts = verts0.shape[0]
-    V0 = V_target if V_target is not None else volume_and_grad(verts0, tris)[0]
+    problem = DropletProblem(verts0, tris, boundary_idx, solver_cfg, obstacle_cfg, V_target,
+                             native=native, topology=_topology)
+    n_verts, V0 = problem.n_verts, problem.V0
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter
-
-    # Closed mesh (see substrate.py): the flat base on the substrate is
-    # part of `tris`, but it has no dynamics of its own -- its interior
-    # vertices are re-embedded from the contact-line ring every
-    # iteration -- so everything that defines the DOME's dynamics
-    # (Sobolev smoothing, trust region, smoothing, wetted-patch
-    # bookkeeping) is built from the dome triangles only, exactly as for
-    # the open mesh.
+    base_tri, has_base, dome_tris = problem.base_tri, problem.has_base, problem.dome_tris
+    gamma, kappa, kappa_sphere = problem.gamma, problem.kappa, problem.kappa_sphere
+    use_obstacle, use_wetting = problem.use_obstacle, problem.use_wetting
+    edges, e0, e1 = problem.edges, problem.e0, problem.e1
+    adj, deg, adj_bin = problem.adj, problem.deg, problem.adj_bin
+    tri_w0, lv_mask = problem.tri_w0, problem.lv_mask
+    embedder, base_vert, base_int = problem.embedder, problem.base_vert, problem.base_int
+    fixed_static, fast = problem.fixed_static, problem.fast
     if native:
-        _topology = None
-    if _topology is None:
-        base_tri = base_triangle_mask(verts0, tris, boundary_idx)
-        has_base = bool(base_tri.any())
-        dome_tris = tris[~base_tri] if has_base else tris
-    else:
-        if _topology.tris is not tris or _topology.boundary_idx is not boundary_idx or _topology.n_verts != n_verts:
-            raise ValueError("solver topology belongs to a different mesh")
-        base_tri, dome_tris = _topology.base_tri, _topology.dome_tris
-        has_base = bool(base_tri.any())
-    gamma = getattr(solver_cfg, "gamma_lv", 1.0)
+        _eid_sorted, _starts, _verts_with_edges = problem.eid_sorted, problem.starts, problem.verts_with_edges
 
     if native:
         L = build_laplacian(n_verts, dome_tris)
     else:
-        edges = unique_edges(dome_tris) if _topology is None else _topology.dome_edges
         L = _fast.laplacian_fast(n_verts, edges)
     M = (sp.identity(n_verts, format="csr") + solver_cfg.sobolev_alpha * L).tocsc()
     solve = spla.factorized(M)
 
-    kappa = np.cos(np.radians(solver_cfg.contact_angle_deg))
-    use_obstacle = obstacle_cfg is not None and obstacle_cfg.enabled
-    use_wetting = use_obstacle and getattr(obstacle_cfg, "wetting_enabled", False)
-    kappa_sphere = (np.cos(np.radians(obstacle_cfg.wetting_contact_angle_deg))
-                    if use_wetting else 0.0)
     n_iters = max(solver_cfg.n_iterations, 1)
-
-    if native:
-        edges = unique_edges(dome_tris)
-    e0, e1 = edges[:, 0], edges[:, 1]
-    # Neighbor averaging operator (used to keep the interior of a wetted
-    # patch, which has no surface energy of its own, from degenerating).
-    adj = sp.coo_matrix((np.ones(2 * len(edges)),
-                         (np.r_[e0, e1], np.r_[e1, e0])), shape=(n_verts, n_verts)).tocsr()
-    deg = np.asarray(adj.sum(axis=1)).ravel()
     max_step_frac = getattr(solver_cfg, "max_step_fraction", 0.0)
     smooth_every = getattr(solver_cfg, "tangential_smoothing_every", 0)
     smooth_strength = getattr(solver_cfg, "tangential_smoothing_strength", 0.3)
-    adj_bin = (adj > 0).astype(float)
-    if native:
-        # Fixed mesh topology for the whole relax() call -> precompute, once,
-        # the grouping of edges by endpoint so the trust region's "shortest
-        # incident edge per vertex" is a single reduceat instead of two
-        # (slow) np.minimum.at scatter calls every iteration.
-        _ends = np.concatenate([e0, e1])
-        _eid = np.concatenate([np.arange(len(e0)), np.arange(len(e0))])
-        _order = np.argsort(_ends, kind="stable")
-        _ends_sorted, _eid_sorted = _ends[_order], _eid[_order]
-        _starts = np.flatnonzero(np.r_[True, _ends_sorted[1:] != _ends_sorted[:-1]])
-        _verts_with_edges = _ends_sorted[_starts]
-    fixed_ring = np.zeros(n_verts, dtype=bool)
-    fixed_ring[np.asarray(boundary_idx, dtype=int)] = True
-
-    # Per-triangle interface energy weights: the free liquid/vapor dome
-    # carries gamma_lv; the wetted substrate base carries the Young term
-    # -gamma_lv*cos(theta) (E = gamma_lv*A_lv - cos(theta)*gamma_lv*A_sl).
-    # Without a base mesh that Young term comes from the shoelace
-    # formula on the ring instead (mathematically the same energy).
-    tri_w0 = np.where(base_tri, -gamma * kappa, gamma)
-    lv_mask = ~base_tri  # triangles that belong to the liquid/vapor surface
-    if has_base:
-        embedder = BaseEmbedder(tris, boundary_idx, base_tri, n_verts) if _topology is None else _topology.embedder
-        base_vert = np.zeros(n_verts, dtype=bool)
-        base_vert[np.unique(tris[base_tri])] = True  # base interior + ring
-        base_int = np.zeros(n_verts, dtype=bool)
-        base_int[embedder.interior] = True
-        fixed_static = fixed_ring | base_int
-    else:
-        fixed_static = fixed_ring
-
-    # Only the inner numerical operations differ; both modes use the same loop.
-    fast = None
-    if not native:
-        fast = _fast.RelaxKernels(tris, edges, adj, deg, boundary_idx, embedder.interior if has_base else (),
-                                  solver_cfg.learning_rate, max_step_frac)
 
     verts = verts0.copy()
     if has_base:
