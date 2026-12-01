@@ -290,9 +290,12 @@ class RelaxKernels:
         return float(numba_kernels().lv_area_sum_kernel(tri_area, lv_mask, tri_w is not None,
                                         tri_w if tri_w is not None else self._empty_weights))
 
-    def take_step(self, verts, grad):
+    def take_step(self, verts, grad, lr=None, max_step_frac=None):
+        """In place: verts -= capped lr * grad (constrained components zeroed); returns the largest move."""
+        lr = self.lr if lr is None else float(lr)
+        max_step_frac = self.max_step_frac if max_step_frac is None else float(max_step_frac)
         return float(numba_kernels().trust_region_step_kernel(
-            verts, grad, self.lr, self.max_step_frac, self.e0, self.e1, self.boundary, self.base_interior
+            verts, grad, lr, max_step_frac, self.e0, self.e1, self.boundary, self.base_interior
         ))
 
     def smooth_and_snap(self, verts, wet, center, radius):

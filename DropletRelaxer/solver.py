@@ -10,8 +10,9 @@ simply run it through to the end.
 import numpy as np
 
 from . import _fast
-from .energy import area_and_grad, row_norm
+from .energy import area_and_grad
 from .preconditioner import SobolevPreconditioner
+from .steppers import GradientDescent
 from .problem import DropletProblem, SolverDiverged  # noqa: F401 (SolverDiverged re-exported)
 from .obstacle import sphere_center_at
 
@@ -57,24 +58,19 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
         ))
         return
 
-    native = _fast.use_native_kernels()
     problem = DropletProblem(verts0, tris, boundary_idx, solver_cfg, obstacle_cfg, V_target,
-                             anomaly_cfg=anomaly_cfg, roughness=roughness, native=native, topology=_topology)
-    n_verts, V0 = problem.n_verts, problem.V0
+                             anomaly_cfg=anomaly_cfg, roughness=roughness, native=_fast.use_native_kernels(),
+                             topology=_topology)
+    V0 = problem.V0
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter
-    has_base = problem.has_base
-    use_obstacle = problem.use_obstacle
-    e0, e1 = problem.e0, problem.e1
-    lv_mask = problem.lv_mask
-    embedder, base_int = problem.embedder, problem.base_int
-    fast = problem.fast
-    if native:
-        _eid_sorted, _starts, _verts_with_edges = problem.eid_sorted, problem.starts, problem.verts_with_edges
+    has_base, use_obstacle = problem.has_base, problem.use_obstacle
+    lv_mask, embedder = problem.lv_mask, problem.embedder
 
     precond = SobolevPreconditioner(problem, solver_cfg.sobolev_alpha)
+    stepper = GradientDescent(problem, precond, solver_cfg.learning_rate,
+                              getattr(solver_cfg, "max_step_fraction", 0.0))
 
     n_iters = max(solver_cfg.n_iterations, 1)
-    max_step_frac = getattr(solver_cfg, "max_step_fraction", 0.0)
 
     verts = verts0.copy()
     if has_base:
@@ -110,32 +106,7 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
             yield i, verts.copy(), A, V, sphere_center, wetted_loop
             continue
 
-        # Sobolev smoothing: (I + alpha*L)^-1 * gradient, componentwise
-        g_smooth = precond.apply(gE)
-
-        if fast is None:
-            g_smooth[boundary_idx, 2] = 0.0
-            if has_base:
-                g_smooth[base_int] = 0.0  # base interior is placed by the ring, not by forces
-
-            step = solver_cfg.learning_rate * g_smooth
-            if max_step_frac > 0:
-                # Trust region: cap each vertex's move at a fraction of its
-                # own shortest incident edge (see SolverConfig.max_step_fraction).
-                el = row_norm(verts[e0] - verts[e1])
-                shortest = np.full(n_verts, np.inf)
-                shortest[_verts_with_edges] = np.minimum.reduceat(el[_eid_sorted], _starts)
-                floor = 0.25 * np.median(el)  # a degenerate edge must not freeze its vertex
-                cap = max_step_frac * np.maximum(shortest, floor)
-                size = row_norm(step)
-                step *= np.minimum(1.0, cap / np.maximum(size, 1e-300))[:, None]
-            step_max = float(row_norm(step).max())
-
-            verts = verts - step
-            verts[boundary_idx, 2] = 0.0  # correct numerical drift
-
-        else:
-            step_max = fast.take_step(verts, g_smooth)
+        verts, step_max = stepper.step(verts, ev)
 
         verts, _ = problem.post_step(verts, i, ev, sphere_center)
 
