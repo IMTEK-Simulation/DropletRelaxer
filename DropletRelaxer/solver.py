@@ -1,20 +1,34 @@
 """
-Sobolev-preconditioned gradient descent for area minimization at fixed
-volume (penalty formulation).
+The relaxation loop: minimizes the surface free energy at fixed volume
+(penalty formulation) by stepping the vertex positions.
 
-The solver is implemented as a generator: `relax()` yields the current
-state after each iteration, so main.py can either visualize it live or
-simply run it through to the end.
+The pieces are separate:
+  problem.DropletProblem   energy, gradient, constraints and mesh maintenance
+                           of one topology (evaluate, post_step)
+  preconditioner.py        gradient -> search direction (Sobolev)
+  steppers.py              search direction -> new positions (gradient descent)
+  relax() (here)           the loop: sphere position, evaluate, convergence,
+                           step, post_step, quasi-static bookkeeping
+
+`relax()` is a generator that yields the state after each iteration, so the
+driver can record, display or stop it at any iteration.
 """
 
 import numpy as np
 
 from . import _fast
 from .energy import area_and_grad
-from .preconditioner import SobolevPreconditioner
-from .steppers import GradientDescent
-from .problem import DropletProblem, SolverDiverged  # noqa: F401 (SolverDiverged re-exported)
 from .obstacle import sphere_center_at
+from .preconditioner import SobolevPreconditioner
+from .problem import DropletProblem, SolverDiverged  # noqa: F401 (SolverDiverged re-exported)
+from .steppers import GradientDescent
+
+
+def make_stepper(problem, solver_cfg):
+    """The step rule configured in `solver_cfg` for `problem`."""
+    precond = SobolevPreconditioner(problem, solver_cfg.sobolev_alpha)
+    return GradientDescent(problem, precond, solver_cfg.learning_rate,
+                           getattr(solver_cfg, "max_step_fraction", 0.0))
 
 
 def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
@@ -31,7 +45,7 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
     below grad_tol. Raises SolverDiverged instead of ever yielding
     non-finite coordinates.
 
-    start_iter/stop_iter let main.py run the relaxation in segments
+    start_iter/stop_iter let the driver run the relaxation in segments
     (needed for remeshing, which changes the vertex and triangle arrays
     mid-run and therefore needs a fresh call to this generator)
     without resetting the overall schedule: the sphere's motion and the
@@ -61,60 +75,58 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
     problem = DropletProblem(verts0, tris, boundary_idx, solver_cfg, obstacle_cfg, V_target,
                              anomaly_cfg=anomaly_cfg, roughness=roughness, native=_fast.use_native_kernels(),
                              topology=_topology)
-    V0 = problem.V0
+    stepper = make_stepper(problem, solver_cfg)
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter
-    has_base, use_obstacle = problem.has_base, problem.use_obstacle
-    lv_mask, embedder = problem.lv_mask, problem.embedder
-
-    precond = SobolevPreconditioner(problem, solver_cfg.sobolev_alpha)
-    stepper = GradientDescent(problem, precond, solver_cfg.learning_rate,
-                              getattr(solver_cfg, "max_step_fraction", 0.0))
-
     n_iters = max(solver_cfg.n_iterations, 1)
 
     verts = verts0.copy()
-    if has_base:
-        embedder.apply(verts)
+    if problem.has_base:
+        problem.embedder.apply(verts)
     if start_iter == 0:
-        sphere_center = sphere_center_at(obstacle_cfg, 0.0) if use_obstacle else None
-        A_start = area_and_grad(verts, tris)[2][lv_mask].sum()
-        yield 0, verts.copy(), float(A_start), V0, sphere_center, None
+        sphere_center = sphere_center_at(obstacle_cfg, 0.0) if problem.use_obstacle else None
+        A_start = area_and_grad(verts, tris)[2][problem.lv_mask].sum()
+        yield 0, verts.copy(), float(A_start), problem.V0, sphere_center, None
 
     for i in range(start_iter + 1, stop_iter + 1):
-        sphere_center = None
-
+        # -- where the sphere stands in this iteration
         if quasi is not None and quasi.converged_now:
             quasi.advance(verts)          # previous iteration was a recorded frame
             if quasi.finished:
                 return
-        if use_obstacle:
+            stepper.reset()               # the sphere moves on: a new minimization problem
+        sphere_center = None
+        if problem.use_obstacle:
             sphere_center = (quasi.center() if quasi is not None
                              else sphere_center_at(obstacle_cfg, i / n_iters))
 
+        # -- energy gradient of the current state
         ev = problem.evaluate(verts, sphere_center, i)
-        gE, A, V, F_sphere, wetted_loop = ev.gE, ev.A, ev.V, ev.F_sphere, ev.wetted_loop
-
         if diag is not None:
-            diag["force"] = F_sphere.copy()
+            diag["force"] = ev.F_sphere.copy()
+        state = (ev.A, ev.V, sphere_center, ev.wetted_loop)
 
-        if np.linalg.norm(gE[mask]) < solver_cfg.grad_tol:
+        # -- converged?
+        if np.linalg.norm(ev.gE[mask]) < solver_cfg.grad_tol:
             if quasi is None:
-                yield i, verts.copy(), A, V, sphere_center, wetted_loop
+                yield (i, verts.copy(), *state)
                 return
             # quasi-static: the raw gradient has vanished, this step is converged
-            quasi.observe(verts, F_sphere, 0.0, True, A, sphere_center, wetted_loop)
-            yield i, verts.copy(), A, V, sphere_center, wetted_loop
+            quasi.observe(verts, ev.F_sphere, 0.0, True, ev.A, sphere_center, ev.wetted_loop)
+            yield (i, verts.copy(), *state)
             continue
 
+        # -- step, then constraints and mesh maintenance
         verts, step_max = stepper.step(verts, ev)
-
-        verts, _ = problem.post_step(verts, i, ev, sphere_center)
+        verts, moved = problem.post_step(verts, i, ev, sphere_center)
+        if moved:
+            stepper.reset()
 
         if quasi is not None:
-            status = quasi.observe(verts, F_sphere, step_max, False, A, sphere_center, wetted_loop)
+            status = quasi.observe(verts, ev.F_sphere, step_max, False, ev.A, sphere_center, ev.wetted_loop)
             if status == "rollback":
                 # step did not converge: back to the last converged state, smaller step
                 verts = quasi.rollback()
+                stepper.reset()
                 continue
 
-        yield i, verts.copy(), A, V, sphere_center, wetted_loop
+        yield (i, verts.copy(), *state)
