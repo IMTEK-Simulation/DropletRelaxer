@@ -1,7 +1,7 @@
 # Assembly of Energy and Force {#sec-assembly}
 
 
-In every iteration the solver assembles the total gradient $g$ in the following order (`solver.relax`):
+In every iteration the solver assembles the total gradient $g$ in the following order (`DropletRelaxer.problem.DropletProblem.evaluate`):
 
 1.  Sphere centre from the path; wetted vertex set and contact loop (if wetting is on).
 
@@ -19,7 +19,7 @@ In every iteration the solver assembles the total gradient $g$ in the following 
 
 8.  Force and diagnostics stored; convergence test $\lVert g\rVert<$ `grad_tol`.
 
-Then follow the Sobolev solve, the step, and the numerical devices of @sec-devices.
+Then follow the preconditioner (Sobolev solve), the step, and the numerical devices of @sec-devices.
 
 ## Wetted Set and Contact Loop {#sec-sphere-wetting}
 

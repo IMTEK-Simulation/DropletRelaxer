@@ -32,7 +32,10 @@ The solver never imports the viewer.
 | `DropletRelaxer.wetting` | Wetted-set detection, contact loop, sphere wetting energy. |
 | `DropletRelaxer.anomaly` | Circular wettability anomaly (polygon flux and exact gradient). |
 | `DropletRelaxer.roughness` | Random substrate roughness / chemical disorder. |
-| `DropletRelaxer.solver` | The relaxation generator `relax`, force on the sphere, step control. |
+| `DropletRelaxer.problem` | `DropletProblem`: setup of one mesh topology, energy and gradient with the force on the sphere (`evaluate`), constraints and mesh maintenance after a step (`post_step`). |
+| `DropletRelaxer.preconditioner` | Gradient to search direction: Sobolev $(I+\alpha L)^{-1}$ or none (`solver.preconditioner`). |
+| `DropletRelaxer.steppers` | Step rules (`Stepper` interface): gradient descent with trust region (`solver.method`). |
+| `DropletRelaxer.solver` | The relaxation generator `relax`: the loop over sphere position, evaluation, convergence test, step and mesh maintenance. |
 | `DropletRelaxer.analysis` | Per-frame quantities: surface free energy, COM offset, gap. |
 | `DropletRelaxer.io` | `Frame`, `FrameSink`, `StopRequest`; the run file (`schema`, `writer`, `reader`). |
 | `DropletRelaxer.cli` | `droplet-relax run`, `restart`, `info`, `show-config`. |
@@ -56,3 +59,10 @@ checkpoints. The HDF5 writer, the console output and the live window are such
 sinks. Nothing flows back into the numerics except a `StopRequest` (window
 closed, Stop button, SIGTERM), so a run is bit-identical with or without a
 window.
+
+**Inside a segment.** `relax` builds a `DropletProblem` for the current mesh
+and a stepper with its preconditioner (`DropletRelaxer.solver.make_stepper`),
+then repeats: sphere position, `evaluate` (energy, gradient, force), convergence
+test, `step`, `post_step`. The pieces only meet through these calls, so a
+step rule or preconditioner can be exchanged without touching the energy or
+the mesh maintenance (@sec-solver-methods).
