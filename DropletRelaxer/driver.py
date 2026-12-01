@@ -94,7 +94,7 @@ class Driver:
             sphere_center=readonly(sphere_center, np.float64),
             energy=float(energy), area=float(A), volume=float(V),
             force=readonly(force), com=readonly(com),
-            com_offset_xy=readonly(com_xy_offset_to_sphere(com, sphere_center)),
+            com_offset_xy=readonly(com_xy_offset_to_sphere(com, sphere_center, self.periodic is not None)),
             gap=sphere_gap(sphere_center, cfg.obstacle.radius) if cfg.obstacle.enabled else float("nan"),
             curvature=readonly(mean_curvature(v, tris, boundary_idx, self.periodic)),
             step_iters=int(info.get("step_iters", -1)), converged=bool(info.get("converged", True)),

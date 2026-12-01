@@ -44,3 +44,9 @@ bit-identically.
 - The driver counts energy/gradient evaluations and preconditioner solves
   over the whole run (also across restarts): in the result of `Driver.run`,
   the final log and the checkpoints, for comparing solver methods by work.
+- Periodic strip ("2D"): `mesh.geometry = "strip"` relaxes a liquid ridge
+  that is periodic in y with period `mesh.strip_width` (one cell is meshed;
+  seam vertex pairs as DOF map, z-flux volume, volume penalty per cell
+  length). Run file, restart and viewer work as for the droplet; the viewer
+  draws periodic images (`viewer.strip_images`). Not yet combinable with
+  remeshing, the obstacle, the anomaly or roughness. `examples/strip.toml`.

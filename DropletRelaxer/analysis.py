@@ -52,13 +52,17 @@ def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None
     return float(E)
 
 
-def com_xy_offset_to_sphere(com, sphere_center=None):
+def com_xy_offset_to_sphere(com, sphere_center=None, periodic=False):
     """Offset of the centre of mass from the sphere centre in the xy plane,
     returned as the vector (dx, dy) = COM_xy - sphere_xy. Without a sphere
-    (None) the reference is the axis x = y = 0."""
+    (None) the reference is the axis x = y = 0. On the periodic strip
+    (`periodic`) a position along y has no meaning: dy = 0."""
     c = np.asarray(com, dtype=float)
     ref = np.zeros(2) if sphere_center is None else np.asarray(sphere_center, dtype=float)[:2]
-    return c[:2] - ref
+    d = c[:2] - ref
+    if periodic:
+        d[1] = 0.0
+    return d
 
 
 def sphere_gap(sphere_center, radius):

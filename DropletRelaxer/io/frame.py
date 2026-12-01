@@ -59,7 +59,7 @@ class Frame:
     volume: float
     force: np.ndarray               # (3,) force of the liquid on the sphere
     com: np.ndarray                 # (3,) centre of mass of the liquid
-    com_offset_xy: np.ndarray       # (2,) COM_xy - sphere_xy (axis x = y = 0 without sphere)
+    com_offset_xy: np.ndarray       # (2,) COM_xy - sphere_xy (axis x = y = 0 without sphere); dy = 0 on the strip
     gap: float                      # sphere bottom above the substrate (NaN without sphere)
     curvature: np.ndarray           # (N,) mean curvature per vertex (NaN on the flat base)
     step_iters: int = -1            # quasi-static: iterations used by this step (-1 otherwise)

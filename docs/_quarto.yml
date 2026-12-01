@@ -23,6 +23,7 @@ book:
         - implementation/assembly.qmd
         - implementation/iteration.qmd
         - implementation/remeshing.qmd
+        - implementation/strip.qmd
         - implementation/output.qmd
         - implementation/verification.qmd
         - implementation/mapping.qmd
