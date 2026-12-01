@@ -14,6 +14,7 @@ from typing import Optional
 
 import numpy as np
 import scipy.sparse as sp
+from scipy.sparse.csgraph import connected_components
 
 from . import _fast
 from .anomaly import anomaly_wall_energy_and_grad
@@ -21,10 +22,11 @@ from .energy import (
     area_and_grad, volume_and_grad, substrate_wall_energy_and_grad, substrate_penetration_energy_and_grad,
 )
 from .mesh import tangential_smooth_step
-from .obstacle import sphere_contact_energy_and_grad
+from .obstacle import cylinder_contact_energy_and_grad, cylinder_offset, sphere_contact_energy_and_grad
 from .substrate import BaseEmbedder, base_triangle_mask
 from .wetting import (
-    unique_edges, compute_wetted_set, wetted_boundary_loop, sphere_wetting_energy_and_grad,
+    unique_edges, compute_wetted_set, compute_wetted_set_cylinder, cylinder_wetting_energy_and_grad,
+    sphere_wetting_energy_and_grad, wetted_boundary_edges, wetted_boundary_loop,
 )
 
 
@@ -41,6 +43,8 @@ class Evaluation:
     wetted_loop: Optional[np.ndarray]  # contact loop on the sphere (vertex indices) or None
     tri_w: Optional[np.ndarray]    # per-triangle factor (0 on the wetted patch) or None
     energies: dict                 # value of every active energy term (see `E`), in assembly order
+    wet_normals: Optional[np.ndarray] = None   # cylinder: outward unit normals of the wetted vertices
+    wet_interior: Optional[np.ndarray] = None  # cylinder: wetted vertices without a dry neighbour
 
     @property
     def E(self):
@@ -54,10 +58,16 @@ class Evaluation:
 
     @property
     def E_surface(self):
-        """Physical surface free energy only (no penalties): the value
+        """Physical surface free energy only (no penalties, and on the strip
+        not the line spring, a mesh device): the value
         analysis.surface_free_energy reports, up to rounding."""
         return float(sum(v for k, v in self.energies.items()
                          if k in ("surface", "wall", "anomaly", "roughness", "wetting")))
+
+
+# Periodic strip: stiffness of the spring in y between neighbouring
+# contact-line vertices, in units of gamma_lv (see DropletProblem.evaluate).
+LINE_SPRING = 0.2
 
 
 class SolverDiverged(RuntimeError):
@@ -92,6 +102,12 @@ class DropletProblem:
                       None (droplet: every vertex is its own degree of freedom)
       lap_tris, lap_edges   the dome's triangles/edges with the seam folded
                       (slave -> master), for the Sobolev Laplacian
+      cylinder        the obstacle is a cylinder along y (on the strip) instead
+                      of a sphere; its wetted_loop is then a flat array of
+                      directed contact-line edges (wetting.py)
+      own             strip: mask of the vertices that are not seam copies
+                      (per-vertex penalties count each surface point once);
+                      None for the droplet
     """
 
     def __init__(self, verts0, tris, boundary_idx, solver_cfg, obstacle_cfg=None, V_target=None, *,
@@ -147,6 +163,15 @@ class DropletProblem:
         self.use_wetting = self.use_obstacle and getattr(obstacle_cfg, "wetting_enabled", False)
         self.kappa_sphere = (np.cos(np.radians(obstacle_cfg.wetting_contact_angle_deg))
                              if self.use_wetting else 0.0)
+        self.cylinder = self.use_obstacle and periodic is not None
+        self.own = None
+        if periodic is not None:
+            self.own = np.ones(n_verts, dtype=bool)
+            self.own[periodic.slaves] = False
+            # the two substrate contact lines as directed edges (B, then A, see strip.py)
+            ring = np.asarray(boundary_idx, dtype=np.int64)
+            half = len(ring) // 2
+            self.ring_edges = np.vstack([np.column_stack([line[:-1], line[1:]]) for line in (ring[:half], ring[half:])])
 
         # Neighbor averaging operator (used to keep the interior of a wetted
         # patch, which has no surface energy of its own, from degenerating).
@@ -220,8 +245,18 @@ class DropletProblem:
         wet = None
         wetted_loop = None
         tri_w = None
+        wet_normals = None
+        wet_interior = None
 
-        if use_wetting:
+        if use_wetting and self.cylinder:
+            wet = compute_wetted_set_cylinder(verts, tris, sphere_center, obstacle_cfg.radius,
+                                              obstacle_cfg.wetting_snap_distance, edges, self.periodic)
+            if wet.sum() >= obstacle_cfg.wetting_min_patch_vertices:
+                bnd = wetted_boundary_edges(wet, tris)
+                if bnd is not None:
+                    tri_w = np.where(wet[tris].all(axis=1), 0.0, 1.0)
+                    wetted_loop = bnd.ravel()
+        elif use_wetting:
             wet = compute_wetted_set(verts, tris, sphere_center, obstacle_cfg.radius,
                                      obstacle_cfg.wetting_snap_distance, edges)
             if fast is not None:
@@ -241,7 +276,7 @@ class DropletProblem:
                 # (angular half-width well below 90 deg); vertices on
                 # the far side of the sphere mean the surface has
                 # closed around it.
-                u = verts[wet] - sphere_center
+                u = cylinder_offset(verts[wet], sphere_center) if self.cylinder else verts[wet] - sphere_center
                 u /= np.linalg.norm(u, axis=1, keepdims=True)
                 cdir = u.mean(axis=0)
                 cn = np.linalg.norm(cdir)
@@ -301,14 +336,15 @@ class DropletProblem:
             terms["roughness"] = np.abs(gRo).max()
 
         if solver_cfg.substrate_stiffness > 0:
-            E_pen, gP = substrate_penetration_energy_and_grad(verts, solver_cfg.substrate_stiffness)
+            E_pen, gP = self._per_vertex(substrate_penetration_energy_and_grad, verts, solver_cfg.substrate_stiffness)
             gE = gE + gP
             energies["substrate"] = E_pen
             terms["substrate"] = np.abs(gP).max()
 
         F_sphere = np.zeros(3)  # force of the liquid on the sphere (diag["force"])
         if use_obstacle:
-            E_sph, gS = sphere_contact_energy_and_grad(
+            E_sph, gS = self._per_vertex(
+                cylinder_contact_energy_and_grad if self.cylinder else sphere_contact_energy_and_grad,
                 verts, sphere_center, obstacle_cfg.radius,
                 obstacle_cfg.collision_stiffness, obstacle_cfg.adhesion_strength,
                 obstacle_cfg.capture_radius,
@@ -325,14 +361,24 @@ class DropletProblem:
 
         if wetted_loop is not None:
             if abs(kappa_sphere) > 1e-12:
-                E_wet, gWet = sphere_wetting_energy_and_grad(
-                    verts, wetted_loop, sphere_center, obstacle_cfg.radius, kappa_sphere)
+                if self.cylinder:
+                    E_wet, gWet = cylinder_wetting_energy_and_grad(
+                        verts, wetted_loop.reshape(-1, 2), sphere_center, obstacle_cfg.radius, kappa_sphere)
+                else:
+                    E_wet, gWet = sphere_wetting_energy_and_grad(
+                        verts, wetted_loop, sphere_center, obstacle_cfg.radius, kappa_sphere)
                 gE = gE + gamma * gWet
                 terms["wetting"] = np.abs(gWet).max()
                 energies["wetting"] = gamma * E_wet
                 # The Young term depends on the directions (v_i - c) only, so
-                # dE/dc = -sum_i dE/dv_i: F = +gamma * sum_i gWet_i.
-                F_sphere += gamma * gWet.sum(axis=0)
+                # dE/dc = -sum_i dE/dv_i: F = +gamma * sum_i gWet_i (for the
+                # cylinder only x and z: its position along y does not matter).
+                if self.cylinder:
+                    F_wet = gamma * gWet.sum(axis=0)
+                    F_wet[1] = 0.0
+                    F_sphere += F_wet
+                else:
+                    F_sphere += gamma * gWet.sum(axis=0)
             else:
                 # theta_Y = 90 deg -> kappa = cos(theta_Y) = 0: the wetting
                 # energy E = -kappa*R^2*Omega and its gradient vanish
@@ -346,9 +392,13 @@ class DropletProblem:
             # sphere's reaction force (the constraint); only the
             # tangential part moves it. Removing it here keeps the
             # Sobolev smoothing from spreading it onto free neighbors.
-            if fast is None:
-                d = verts[wet] - sphere_center
+            if fast is None or self.cylinder:
+                d = cylinder_offset(verts[wet], sphere_center) if self.cylinder else verts[wet] - sphere_center
                 nrm = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+                if self.cylinder:
+                    wet_normals = nrm
+                    n_dry = self.periodic.neighbour_offsets(verts, edges, (~wet).astype(float))[1]
+                    wet_interior = wet & (n_dry < 0.5)
                 rad = np.sum(gE[wet] * nrm, axis=1, keepdims=True) * nrm
                 # Force on the sphere: the radial part of the energy gradient on a
                 # wetted vertex is carried by the sphere (constraint reaction on
@@ -363,6 +413,20 @@ class DropletProblem:
         if self.periodic is not None:
             # DOF map: a slave moves with its master, so its gradient acts on
             # the master; the masters stay on the cut plane y = 0.
+            # The contact lines run along y. Moving their vertices along the
+            # line only redistributes them (no physics), and nothing else holds
+            # their spacing: left alone they creep apart or together. A weak
+            # spring in y between neighbouring line vertices (a mesh device,
+            # not part of the reported energy) keeps them evenly spaced; being
+            # part of the gradient, it is balanced within each step and the
+            # state can settle completely.
+            line_edges = self._line_edges(wetted_loop)
+            a, b = line_edges[:, 0], line_edges[:, 1]
+            k_line = LINE_SPRING * gamma
+            dy = verts[a, 1] - verts[b, 1]
+            np.add.at(gE[:, 1], a, k_line * dy)
+            np.add.at(gE[:, 1], b, -k_line * dy)
+            energies["line_spring"] = 0.5 * k_line * float(np.sum(dy * dy))
             self.periodic.fold(gE)
             self.periodic.project(gE)
         gE[boundary_idx, 2] = 0.0  # contact line stays on the substrate
@@ -370,7 +434,53 @@ class DropletProblem:
             gE[base_vert, 2] = 0.0  # ... and so does the whole base (wall constraint)
 
         return Evaluation(gE=gE, A=A, V=V, terms=terms, F_sphere=F_sphere, wet=wet, wetted_loop=wetted_loop,
-                          tri_w=tri_w, energies=energies)
+                          tri_w=tri_w, energies=energies, wet_normals=wet_normals, wet_interior=wet_interior)
+
+    def constrain_direction(self, d, ev):
+        """In place, for a search direction derived from ev.gE (e.g. after
+        the preconditioner, which spreads components into constrained
+        directions): on the strip, remove what is no degree of freedom, the
+        radial part on vertices held on the cylinder, and everything on the
+        interior of the wetted patch, which is placed by its contact line
+        (smoothing and snapping in post_step), like the base interior by the
+        ring. A step that post_step undoes every iteration would otherwise
+        keep the largest move from ever falling below quasi.tol_step."""
+        if self.periodic is not None:
+            if ev.wet_normals is not None:
+                n = ev.wet_normals
+                d[ev.wet] -= np.sum(d[ev.wet] * n, axis=1, keepdims=True) * n
+                d[ev.wet_interior] = 0.0
+            self.periodic.project(d)
+        return d
+
+    def _line_edges(self, wetted_loop):
+        """Strip: the edges of the contact lines that run from seam to seam:
+        the two on the substrate and, with a wetted patch, those on the
+        cylinder (without the seam edges of the patch). A closed contact
+        line on the cylinder (a patch that does not span the cell) is left
+        out: a spring in y would contract it."""
+        if not (self.cylinder and wetted_loop is not None):
+            return self.ring_edges
+        e = np.asarray(wetted_loop).reshape(-1, 2)
+        e = e[~self.periodic.seam_edge_mask(e)]
+        if len(e):
+            n = self.n_verts
+            graph = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n))
+            _, labels = connected_components(graph, directed=False)
+            seam = np.r_[self.periodic.masters, self.periodic.slaves]
+            e = e[np.isin(labels[e[:, 0]], labels[seam][np.isin(seam, e)])]
+        return np.vstack([self.ring_edges, e])
+
+    def _per_vertex(self, term, verts, *args):
+        """(E, grad) of a per-vertex penalty `term(verts, *args)`. On the strip
+        only the vertices that are not seam copies count (the copy of a seam
+        point is the same point of the periodic surface)."""
+        if self.own is None:
+            return term(verts, *args)
+        E, g_own = term(verts[self.own], *args)
+        g = np.zeros_like(verts)
+        g[self.own] = g_own
+        return E, g
 
     def post_step(self, verts, i, ev, sphere_center):
         """Everything after a solver step that is not the step itself:
@@ -405,9 +515,22 @@ class DropletProblem:
             # relaxation. Periodic tangential-only averaging keeps the
             # triangles evenly sized at negligible cost.
             fixed = fixed_static | wet if wet is not None else fixed_static
-            verts = tangential_smooth_step(verts, tris, adj_bin, deg, fixed, smooth_strength)
-            if periodic is not None:
-                periodic.merge_seam(verts)  # each copy saw the neighbours of its own side only
+            if periodic is None:
+                verts = tangential_smooth_step(verts, tris, adj_bin, deg, fixed, smooth_strength)
+            else:
+                # Periodic strip: smoothing on the periodic surface (seam pairs
+                # see both sides). The contact lines keep their place (their
+                # spacing is held by the line spring in evaluate); vertices held
+                # on the cylinder move tangentially to it.
+                normals = periodic.vertex_normals(verts, self.dome_tris)
+                fixed = fixed_static.copy()
+                if self.cylinder and wet is not None:
+                    d = cylinder_offset(verts[wet], sphere_center)
+                    normals[wet] = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-300)
+                    n_dry = periodic.neighbour_offsets(verts, self.edges, (~wet).astype(float))[1]
+                    fixed |= wet & (n_dry > 0.5)     # its contact line (spaced by the line spring)
+                verts = periodic.tangential_smooth_step(verts, self.dome_tris, self.edges, fixed, smooth_strength,
+                                                        normals=normals)
             moved = True
 
         if has_base:
@@ -420,7 +543,20 @@ class DropletProblem:
             # slides: relax them toward their neighbors' centroid (a
             # mesh-quality step, not physics), then put every wetted
             # vertex exactly onto the sphere.
-            if fast is None:
+            if self.cylinder:
+                # the same on the periodic surface (neighbours across the seam included)
+                off, cnt = periodic.neighbour_offsets(verts, self.edges)
+                interior = ev.wet_interior.copy()
+                interior[periodic.slaves] = False
+                if interior.any():
+                    step = 0.5 * off / np.maximum(cnt, 1.0)[:, None]
+                    periodic.project(step)
+                    verts[interior] += step[interior]
+                d = cylinder_offset(verts[wet], sphere_center)
+                verts[wet] += obstacle_cfg.radius * d / np.maximum(
+                    np.linalg.norm(d, axis=1, keepdims=True), 1e-12) - d
+                periodic.sync(verts)
+            elif fast is None:
                 interior = wet & (np.asarray(adj @ wet.astype(float)) >= deg - 0.5)
                 if interior.any():
                     centroid = (adj @ verts) / np.maximum(deg, 1)[:, None]

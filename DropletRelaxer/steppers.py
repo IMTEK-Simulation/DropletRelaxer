@@ -69,7 +69,7 @@ class GradientDescent(Stepper):
         # Sobolev smoothing: (I + alpha*L)^-1 * gradient, componentwise
         g_smooth = self.precond.apply(ev.gE)
         if problem.periodic is not None:
-            problem.periodic.project(g_smooth)   # smoothing spreads into the masters' y
+            problem.constrain_direction(g_smooth, ev)   # the smoothing spreads into constrained directions
 
         if fast is None:
             g_smooth[boundary_idx, 2] = 0.0

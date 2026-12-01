@@ -63,13 +63,68 @@ class Periodicity:
         verts[self.slaves] = verts[self.masters] + self.shift
         return verts
 
-    def merge_seam(self, verts):
-        """In place, after an operation that moved masters and slaves
-        independently (tangential smoothing sees the neighbours of one side
-        only): each pair is put to the mean of the two moved copies."""
-        m = 0.5 * (verts[self.masters] + (verts[self.slaves] - self.shift))
-        verts[self.masters] = m
-        return self.sync(verts)
+    def neighbour_offsets(self, verts, edges, weights=None):
+        """Per vertex: (sum over its neighbours b of w_b (v_b - v), number of
+        neighbours) on the PERIODIC surface. `edges` are the mesh's undirected
+        edges; each edge vector v_b - v_a is the right local offset even across
+        the cell (no wrap-around in the cell), so the sums of a master and its
+        slave together are the master's sums on the periodic surface. Edges
+        along the y = W seam duplicate those along y = 0 and are skipped.
+        `weights` (per vertex, optional) weight each neighbour. Slaves get
+        their master's values."""
+        is_slave = np.zeros(len(verts), dtype=bool)
+        is_slave[self.slaves] = True
+        e = edges[~(is_slave[edges[:, 0]] & is_slave[edges[:, 1]])]
+        a, b = e[:, 0], e[:, 1]
+        d = verts[b] - verts[a]
+        wa = np.ones(len(e)) if weights is None else weights[a]
+        wb = np.ones(len(e)) if weights is None else weights[b]
+        off = np.zeros_like(verts)
+        np.add.at(off, a, wb[:, None] * d)
+        np.add.at(off, b, -wa[:, None] * d)
+        cnt = np.zeros(len(verts))
+        np.add.at(cnt, a, wb)
+        np.add.at(cnt, b, wa)
+        for arr in (off, cnt):
+            arr[self.masters] += arr[self.slaves]
+            arr[self.slaves] = arr[self.masters]
+        return off, cnt
+
+    def vertex_normals(self, verts, tris):
+        """Area-weighted vertex normals with the fans of each seam pair joined."""
+        p0, p1, p2 = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
+        fn = np.cross(p1 - p0, p2 - p0)
+        vn = np.zeros_like(verts)
+        for k in range(3):
+            np.add.at(vn, tris[:, k], fn)
+        vn[self.masters] += vn[self.slaves]
+        vn[self.slaves] = vn[self.masters]
+        return vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-300)
+
+    def tangential_smooth_step(self, verts, tris, edges, fixed, strength, normals=None):
+        """mesh.tangential_smooth_step on the periodic surface: each free
+        vertex moves by `strength` times the offset to its neighbours' centroid
+        with the normal part removed; seam vertices see both sides of the
+        cut, and the masters stay on y = 0. `normals` (optional) replaces the
+        mesh normals (e.g. by the obstacle's on vertices held on it)."""
+        off, cnt = self.neighbour_offsets(verts, edges)
+        off /= np.maximum(cnt, 1.0)[:, None]
+        vn = self.vertex_normals(verts, tris) if normals is None else normals
+        off -= np.sum(off * vn, axis=1, keepdims=True) * vn
+        off[fixed] = 0.0
+        self.project(off)
+        out = verts + strength * off
+        return self.sync(out)
+
+    def seam_edge_mask(self, edges):
+        """True for edges that run along a seam (both ends masters, or both
+        slaves): they close the pieces of a boundary within the cell but are
+        no contact line."""
+        m = np.zeros(int(max(edges.max(initial=-1), self.slaves.max(initial=-1))) + 1, dtype=bool)
+        s = m.copy()
+        m[self.masters] = True
+        s[self.slaves] = True
+        return (m[edges[:, 0]] & m[edges[:, 1]]) | (s[edges[:, 0]] & s[edges[:, 1]])
 
     def fold_index(self, idx):
         """`idx` (any shape) with every slave index replaced by its master."""

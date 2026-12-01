@@ -99,13 +99,6 @@ def test_periodicity_fold_project_sync():
         Periodicity([0, 0], [4, 5], 1.0)
 
 
-def test_merge_seam_averages_the_two_copies():
-    p = Periodicity([0], [1], 10.0)
-    v = np.array([[1.0, 0.4, 2.0], [3.0, 9.8, 4.0]])          # moved independently
-    p.merge_seam(v)
-    assert np.array_equal(v, [[2.0, 0.0, 3.0], [2.0, 10.0, 3.0]])
-
-
 # -- volume and centre of mass ---------------------------------------------------
 
 def test_zflux_volume_equals_the_closed_mesh_volume_for_a_droplet():
@@ -138,11 +131,11 @@ def test_cell_volume_of_a_periodic_modulation():
 # -- configuration ---------------------------------------------------------------
 
 def test_strip_rejects_features_it_does_not_support_yet():
-    with pytest.raises(ConfigError, match="does not support mesh.remesh_enabled, obstacle.enabled"):
+    with pytest.raises(ConfigError, match="does not support mesh.remesh_enabled, roughness.enabled"):
         loads('[mesh]\ngeometry = "strip"\n')
-    text = ('[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[obstacle]\nenabled = false\n'
-            '[roughness]\nenabled = false\n')
-    assert loads(text)[0].mesh.geometry == "strip"
+    text = '[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[roughness]\nenabled = false\n'
+    cfg = loads(text)[0]
+    assert cfg.mesh.geometry == "strip" and cfg.obstacle.enabled        # the obstacle is a cylinder there
     with pytest.raises(ConfigError, match="mesh.geometry = 'cube'"):
         loads('[mesh]\ngeometry = "cube"\n')
     with pytest.raises(ConfigError, match="strip_width > 0"):
@@ -168,7 +161,7 @@ def test_strip_gradient_is_the_derivative_of_the_periodic_energy(backend):
     # all coordinates of the interior, x and y on the contact lines).
     v, t, b, p, problem = _strip_problem(native=backend == "native")
     ev = problem.evaluate(v.copy(), None, 1)
-    assert set(ev.energies) == {"surface", "volume_penalty", "wall", "substrate"}
+    assert set(ev.energies) == {"surface", "volume_penalty", "wall", "substrate", "line_spring"}
 
     def E(x):
         return problem.evaluate(p.sync(x.reshape(v.shape).copy()), None, 1).E

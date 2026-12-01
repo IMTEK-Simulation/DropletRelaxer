@@ -35,9 +35,10 @@ class MeshConfig:
     period cell is meshed, the contact lines are two lines along y. The
     start ridge has half width `radius` and height `start_height` before
     the rescaling to `target_volume` (the volume of ONE cell); it is always
-    open (no base mesh, base_mesh_enabled is ignored). Not yet available
-    with the strip: remeshing, the obstacle, the anomaly and roughness --
-    switch them off (mesh.remesh_enabled, obstacle.enabled, anomaly.enabled,
+    open (no base mesh, base_mesh_enabled is ignored). The obstacle is then
+    a cylinder along y spanning the cell (see ObstacleConfig). Not yet
+    available with the strip: remeshing, the anomaly and roughness --
+    switch them off (mesh.remesh_enabled, anomaly.enabled,
     roughness.enabled = false)."""
 
     strip_width: float = 100.0
@@ -341,7 +342,13 @@ class ObstacleConfig:
     """A movable rigid sphere the droplet can be dragged/deformed
     around (see obstacle.py). This is a geometric collision + adhesion
     obstacle with an exact Young-angle wetting term (wetting.py).
-    Droplet and sphere never separate topologically (no pinch-off)."""
+    Droplet and sphere never separate topologically (no pinch-off).
+
+    On the periodic strip (MeshConfig.geometry = "strip") the obstacle is a
+    CYLINDER instead: its axis runs along y through (x, z) of the centre and
+    spans the whole cell (the y of the centre does not matter), `radius` is
+    its radius, and it moves along the same path in the x-z plane. The
+    settings below apply to it in the same way."""
 
     enabled: bool = True
     """False disables the obstacle entirely (no sphere drawn, no extra
@@ -748,8 +755,7 @@ CHOICES = {
 
 
 # Features that cannot (yet) be combined with the periodic strip.
-STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"), ("obstacle", "enabled"), ("anomaly", "enabled"),
-                     ("roughness", "enabled"))
+STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"), ("anomaly", "enabled"), ("roughness", "enabled"))
 
 
 def check_choices(cfg):

@@ -7,7 +7,7 @@ import numpy as np
 from .anomaly import anomaly_wall_energy_and_grad
 from .energy import cross3, substrate_wall_energy_and_grad
 from .substrate import base_triangle_mask
-from .wetting import compute_wetted_set, patch_solid_angle, wetted_boundary_loop
+from .wetting import compute_wetted_set, cylinder_wetted_area_and_grad, patch_solid_angle, wetted_boundary_loop
 
 
 def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None, wetted_loop=None, roughness=None):
@@ -20,7 +20,7 @@ def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None
     substrate (without a base mesh: the area enclosed by the contact line),
     A_sphere = R^2 * solid angle of the wetted patch on the sphere (only
     when the sphere is in contact; it vanishes for the default sphere
-    angle of 90 deg). Evaluated from the yielded state only, so it is
+    angle of 90 deg; on the strip the wetted area on the cylinder). Evaluated from the yielded state only, so it is
     exactly the energy the solver's gradient belongs to. `roughness`: the
     run's roughness.RoughnessField, or None."""
     g = cfg.solver.gamma_lv
@@ -45,7 +45,12 @@ def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None
     if (wetted_loop is not None and sphere_center is not None
             and cfg.obstacle.wetting_enabled):
         ks = np.cos(np.radians(cfg.obstacle.wetting_contact_angle_deg))
-        if abs(ks) > 1e-12:
+        if abs(ks) > 1e-12 and cfg.mesh.geometry == "strip":
+            # cylinder: wetted_loop holds the directed contact-line edges
+            A_cyl = cylinder_wetted_area_and_grad(verts, np.asarray(wetted_loop).reshape(-1, 2), sphere_center,
+                                                  cfg.obstacle.radius)[0]
+            E -= ks * g * A_cyl
+        elif abs(ks) > 1e-12:
             u = verts[wetted_loop] - sphere_center
             u = u / np.linalg.norm(u, axis=1, keepdims=True)
             E -= ks * g * cfg.obstacle.radius ** 2 * patch_solid_angle(u)
@@ -77,8 +82,8 @@ def wetted_loop_indices(cfg, verts, tris, sphere_center):
     patch. Used to report the contact line right after a remesh, when the loop
     of the last yielded state no longer matches the vertex numbering."""
     oc = cfg.obstacle
-    if not (oc.enabled and oc.wetting_enabled) or sphere_center is None:
-        return None
+    if not (oc.enabled and oc.wetting_enabled) or sphere_center is None or cfg.mesh.geometry == "strip":
+        return None     # (the strip is not remeshed, so this is not needed there)
     wet = compute_wetted_set(verts, tris, sphere_center, oc.radius, oc.wetting_snap_distance)
     if wet.sum() < oc.wetting_min_patch_vertices or not wet[tris].all(axis=1).any():
         return None
