@@ -9,13 +9,50 @@ the current positions (apart from the start mesh used to tell the substrate
 base from the dome).
 """
 
+from dataclasses import dataclass
+from typing import Optional
+
 import numpy as np
 import scipy.sparse as sp
 
 from . import _fast
-from .energy import volume_and_grad
+from .anomaly import anomaly_wall_energy_and_grad
+from .energy import (
+    area_and_grad, volume_and_grad, substrate_wall_energy_and_grad, substrate_penetration_energy_and_grad,
+)
+from .obstacle import sphere_contact_energy_and_grad
 from .substrate import BaseEmbedder, base_triangle_mask
-from .wetting import unique_edges
+from .wetting import (
+    unique_edges, compute_wetted_set, wetted_boundary_loop, sphere_wetting_energy_and_grad,
+)
+
+
+@dataclass
+class Evaluation:
+    """What DropletProblem.evaluate() computed for one state."""
+
+    gE: np.ndarray                 # (N, 3) energy gradient, constrained directions projected out
+    A: float                       # liquid/vapor area (wetted sphere facets excluded)
+    V: float                       # enclosed volume
+    terms: dict                    # max |gradient| per energy term (for SolverDiverged messages)
+    F_sphere: np.ndarray           # (3,) force of the liquid on the sphere
+    wet: Optional[np.ndarray]      # vertices on the sphere (bool mask) or None without contact
+    wetted_loop: Optional[np.ndarray]  # contact loop on the sphere (vertex indices) or None
+    tri_w: Optional[np.ndarray]    # per-triangle factor (0 on the wetted patch) or None
+
+
+class SolverDiverged(RuntimeError):
+    """Raised when the relaxation produced non-finite or absurdly large
+    coordinates. Carries the iteration and the size of each force term
+    at that point, so the cause is visible instead of the droplet just
+    silently vanishing from the view (NaN/inf coordinates render as
+    nothing)."""
+
+    def __init__(self, iteration, reason, terms):
+        self.iteration, self.reason, self.terms = iteration, reason, terms
+        detail = ", ".join(f"{k}={v:.3g}" for k, v in terms.items())
+        super().__init__(f"relaxation diverged at iteration {iteration}: {reason} "
+                         f"[max force per term: {detail}]")
 
 
 class DropletProblem:
@@ -35,9 +72,10 @@ class DropletProblem:
     """
 
     def __init__(self, verts0, tris, boundary_idx, solver_cfg, obstacle_cfg=None, V_target=None, *,
-                 native, topology=None):
+                 anomaly_cfg=None, roughness=None, native, topology=None):
         self.native = native
         self.solver_cfg, self.obstacle_cfg = solver_cfg, obstacle_cfg
+        self.anomaly_cfg, self.roughness = anomaly_cfg, roughness
         self.tris, self.boundary_idx = tris, boundary_idx
         n_verts = self.n_verts = verts0.shape[0]
         self.V0 = V_target if V_target is not None else volume_and_grad(verts0, tris)[0]
@@ -124,3 +162,165 @@ class DropletProblem:
             self.fast = _fast.RelaxKernels(tris, edges, adj, self.deg, boundary_idx,
                                            self.embedder.interior if has_base else (),
                                            solver_cfg.learning_rate, getattr(solver_cfg, "max_step_fraction", 0.0))
+
+    def evaluate(self, verts, sphere_center, i):
+        """Energy gradient of the state `verts` with the sphere at
+        `sphere_center` (None without an obstacle), for iteration `i` (only
+        used in SolverDiverged messages).
+
+        Determines the wetted patch on the sphere, checks that it does not
+        wrap around the sphere, assembles the gradient of every active energy
+        term (in a fixed order: the runs are bit-for-bit reproducible),
+        computes the force of the liquid on the sphere, and projects out the
+        constrained directions (radial on wetted vertices, z on the contact
+        line and the base). Raises SolverDiverged for a wrapping patch or a
+        volume far off the target."""
+        solver_cfg, obstacle_cfg = self.solver_cfg, self.obstacle_cfg
+        anomaly_cfg, roughness = self.anomaly_cfg, self.roughness
+        tris, boundary_idx, fast = self.tris, self.boundary_idx, self.fast
+        has_base, base_tri, base_vert = self.has_base, self.base_tri, self.base_vert
+        tri_w0, lv_mask, edges, V0 = self.tri_w0, self.lv_mask, self.edges, self.V0
+        gamma, kappa, kappa_sphere = self.gamma, self.kappa, self.kappa_sphere
+        use_obstacle, use_wetting = self.use_obstacle, self.use_wetting
+        wet = None
+        wetted_loop = None
+        tri_w = None
+
+        if use_wetting:
+            wet = compute_wetted_set(verts, tris, sphere_center, obstacle_cfg.radius,
+                                     obstacle_cfg.wetting_snap_distance, edges)
+            if fast is not None:
+                tri_w, wetted_loop = fast.wetted_patch(
+                    verts, wet, sphere_center, obstacle_cfg.wetting_min_patch_vertices
+                )
+            elif wet.sum() >= obstacle_cfg.wetting_min_patch_vertices:
+                inside = wet[tris].all(axis=1)
+                if inside.any():
+                    tri_w = np.where(inside, 0.0, 1.0)
+                    wetted_loop = wetted_boundary_loop(wet, tris, verts, sphere_center)
+            if tri_w is None:
+                wet = None
+            else:
+                # Wrapping check: how far around the sphere does the
+                # wetted patch reach? A genuine contact patch is a cap
+                # (angular half-width well below 90 deg); vertices on
+                # the far side of the sphere mean the surface has
+                # closed around it.
+                u = verts[wet] - sphere_center
+                u /= np.linalg.norm(u, axis=1, keepdims=True)
+                cdir = u.mean(axis=0)
+                cn = np.linalg.norm(cdir)
+                half_width = 180.0 if cn < 1e-9 else np.degrees(np.arccos(np.clip((u @ (cdir / cn)).min(), -1, 1)))
+                if half_width > 115.0:
+                    raise SolverDiverged(
+                        i, f"the surface is wrapping around the sphere (contact patch spans "
+                           f"{2 * half_width:.0f} deg). A single-sheet mesh cannot represent a sphere "
+                           f"that has entered the liquid -- let the sphere touch the surface instead "
+                           f"of passing through it", {"wetted_vertices": float(wet.sum())})
+
+        w = tri_w0 if tri_w is None else tri_w0 * tri_w
+        _, gA, tri_area = area_and_grad(verts, tris, w, base_tri if has_base else None)
+        # `A` = geometric liquid/vapor area (dome, wetted sphere patch
+        # excluded); the energy is gamma_lv * A (+ the wetting terms).
+        if fast is not None:
+            A = fast.liquid_vapor_area(tri_area, lv_mask, tri_w)
+        else:
+            A = float(np.sum(tri_area * (lv_mask if tri_w is None else lv_mask * tri_w)))
+        V, gV = volume_and_grad(verts, tris)
+        terms = {"area": np.abs(gA).max()}
+
+        gE = gA + 2 * solver_cfg.volume_penalty * (V - V0) * gV
+        terms["volume"] = np.abs(gV).max() * 2 * solver_cfg.volume_penalty * abs(V - V0)
+        if not (0.5 * V0 < V < 1.5 * V0):
+            raise SolverDiverged(
+                i, f"volume {V:.3g} left the valid range around the target {V0:.3g} "
+                   f"(the surface has folded or torn; the volume penalty would explode next)", terms)
+
+        if abs(kappa) > 1e-12 and not has_base:
+            # Wall energy at the flat substrate -- pulls the (already
+            # free-sliding) contact line toward the target contact
+            # angle instead of the neutral (90 deg) default. (With a base
+            # mesh this term is carried by the base triangles' weight.)
+            _, gW = substrate_wall_energy_and_grad(verts, boundary_idx, kappa)
+            gE = gE + gamma * gW
+
+        if anomaly_cfg is not None and getattr(anomaly_cfg, "enabled", False):
+            # Circular wettability anomaly: extra Young term (kappa_a - kappa)
+            # on the contact-line vertices only (anomaly.py); independent of
+            # the sphere, so no contribution to the force on the sphere.
+            _, gAn = anomaly_wall_energy_and_grad(verts, boundary_idx, anomaly_cfg, gamma, kappa)
+            gE = gE + gAn
+            terms["anomaly"] = np.abs(gAn).max()
+
+        if roughness is not None:
+            # Random roughness / chemical disorder (roughness.py): extra Young
+            # term delta_kappa(x, y) on the wetted substrate area, evaluated as
+            # an exact contact-line flux; acts on the contact-line vertices only
+            # and is independent of the sphere (no force on the sphere).
+            _, gRo = roughness.energy_and_grad(verts, boundary_idx, gamma)
+            gE = gE + gRo
+            terms["roughness"] = np.abs(gRo).max()
+
+        if solver_cfg.substrate_stiffness > 0:
+            _, gP = substrate_penetration_energy_and_grad(verts, solver_cfg.substrate_stiffness)
+            gE = gE + gP
+            terms["substrate"] = np.abs(gP).max()
+
+        F_sphere = np.zeros(3)  # force of the liquid on the sphere (diag["force"])
+        if use_obstacle:
+            _, gS = sphere_contact_energy_and_grad(
+                verts, sphere_center, obstacle_cfg.radius,
+                obstacle_cfg.collision_stiffness, obstacle_cfg.adhesion_strength,
+                obstacle_cfg.capture_radius,
+            )
+            if wet is not None:
+                gS[wet] = 0.0  # wetted vertices are held ON the sphere by projection below
+            gE = gE + gS
+            terms["sphere"] = np.abs(gS).max()
+            # Force on the sphere (virtual work, F = -dE/dc): the collision
+            # penalty depends on (v - c), so F = +sum_i gS_i (Newton pair of
+            # the push-out force -gS_i on the vertices).
+            F_sphere += gS.sum(axis=0)
+
+        if wetted_loop is not None:
+            if abs(kappa_sphere) > 1e-12:
+                _, gWet = sphere_wetting_energy_and_grad(
+                    verts, wetted_loop, sphere_center, obstacle_cfg.radius, kappa_sphere)
+                gE = gE + gamma * gWet
+                terms["wetting"] = np.abs(gWet).max()
+                # The Young term depends on the directions (v_i - c) only, so
+                # dE/dc = -sum_i dE/dv_i: F = +gamma * sum_i gWet_i.
+                F_sphere += gamma * gWet.sum(axis=0)
+            else:
+                # theta_Y = 90 deg -> kappa = cos(theta_Y) = 0: the wetting
+                # energy E = -kappa*R^2*Omega and its gradient vanish
+                # identically, so skip the (expensive, finite-difference)
+                # evaluation. The loop itself is still needed for the
+                # contact-line display and stays computed above.
+                terms["wetting"] = 0.0
+
+        if wet is not None:
+            # The radial part of the force on a wetted vertex is the
+            # sphere's reaction force (the constraint); only the
+            # tangential part moves it. Removing it here keeps the
+            # Sobolev smoothing from spreading it onto free neighbors.
+            if fast is None:
+                d = verts[wet] - sphere_center
+                nrm = d / np.maximum(np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+                rad = np.sum(gE[wet] * nrm, axis=1, keepdims=True) * nrm
+                # Force on the sphere: the radial part of the energy gradient on a
+                # wetted vertex is carried by the sphere (constraint reaction on
+                # the vertex = +rad, so the liquid pushes on the sphere with
+                # -rad). It contains the pressure on the wetted patch and the
+                # radial pull of the free surface at the contact line.
+                F_sphere -= rad.sum(axis=0)
+                gE[wet] -= rad
+            else:
+                _fast.project_wetted_gradient(verts, gE, wet, sphere_center, F_sphere)
+
+        gE[boundary_idx, 2] = 0.0  # contact line stays on the substrate
+        if has_base:
+            gE[base_vert, 2] = 0.0  # ... and so does the whole base (wall constraint)
+
+        return Evaluation(gE=gE, A=A, V=V, terms=terms, F_sphere=F_sphere, wet=wet, wetted_loop=wetted_loop,
+                          tri_w=tri_w)
