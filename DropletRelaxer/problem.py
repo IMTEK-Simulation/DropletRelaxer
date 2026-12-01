@@ -20,6 +20,7 @@ from .anomaly import anomaly_wall_energy_and_grad
 from .energy import (
     area_and_grad, volume_and_grad, substrate_wall_energy_and_grad, substrate_penetration_energy_and_grad,
 )
+from .mesh import tangential_smooth_step
 from .obstacle import sphere_contact_energy_and_grad
 from .substrate import BaseEmbedder, base_triangle_mask
 from .wetting import (
@@ -349,3 +350,72 @@ class DropletProblem:
 
         return Evaluation(gE=gE, A=A, V=V, terms=terms, F_sphere=F_sphere, wet=wet, wetted_loop=wetted_loop,
                           tri_w=tri_w, energies=energies)
+
+    def post_step(self, verts, i, ev, sphere_center):
+        """Everything after a solver step that is not the step itself:
+        periodic tangential mesh smoothing, re-embedding the base interior
+        from the moved contact line, regularizing the wetted patch and
+        putting its vertices back onto the sphere, and the divergence checks
+        (raises SolverDiverged). `ev` is the Evaluation the step was taken
+        from (its wetted set), `i` the iteration.
+
+        Returns (verts, moved): `moved` is True when vertices were moved by
+        something other than the step (smoothing, wetted-patch
+        regularization or snapping) -- a method that remembers previous
+        steps (L-BFGS) must then forget them. Re-embedding the base does not
+        count: the base interior has no degrees of freedom of its own."""
+        solver_cfg, obstacle_cfg = self.solver_cfg, self.obstacle_cfg
+        tris, fast, has_base, embedder = self.tris, self.fast, self.has_base, self.embedder
+        adj, deg, adj_bin, fixed_static = self.adj, self.deg, self.adj_bin, self.fixed_static
+        smooth_every = getattr(solver_cfg, "tangential_smoothing_every", 0)
+        smooth_strength = getattr(solver_cfg, "tangential_smoothing_strength", 0.3)
+        wet, terms = ev.wet, ev.terms
+        moved = False
+
+        if smooth_every > 0 and i % smooth_every == 0:
+            # Mesh regularization: the area flow only defines the
+            # NORMAL motion; its tangential part is a discretization
+            # artifact that crowds vertices together (at the droplet's
+            # apex, dozens end up within 1e-3 of each other), which
+            # shrinks the trust-region cap there and stalls the
+            # relaxation. Periodic tangential-only averaging keeps the
+            # triangles evenly sized at negligible cost.
+            fixed = fixed_static | wet if wet is not None else fixed_static
+            verts = tangential_smooth_step(verts, tris, adj_bin, deg, fixed, smooth_strength)
+            moved = True
+
+        if has_base:
+            embedder.apply(verts)  # base interior follows the (moved) contact-line ring
+
+        if wet is not None:
+            moved = True
+            # The interior of the wetted patch has no surface energy, so
+            # nothing keeps its triangles regular while the contact line
+            # slides: relax them toward their neighbors' centroid (a
+            # mesh-quality step, not physics), then put every wetted
+            # vertex exactly onto the sphere.
+            if fast is None:
+                interior = wet & (np.asarray(adj @ wet.astype(float)) >= deg - 0.5)
+                if interior.any():
+                    centroid = (adj @ verts) / np.maximum(deg, 1)[:, None]
+                    verts[interior] = 0.5 * verts[interior] + 0.5 * centroid[interior]
+                d = verts[wet] - sphere_center
+                verts[wet] = sphere_center + obstacle_cfg.radius * d / np.maximum(
+                    np.linalg.norm(d, axis=1, keepdims=True), 1e-12)
+            else:
+                fast.smooth_and_snap(verts, wet, sphere_center, obstacle_cfg.radius)
+
+        if fast is None:
+            if not np.all(np.isfinite(verts)):
+                raise SolverDiverged(i, "non-finite coordinates", terms)
+            if np.abs(verts).max() > 1e3:
+                raise SolverDiverged(i, f"coordinates exploded (|x|max={np.abs(verts).max():.3g})", terms)
+
+        else:
+            finite, max_coord = _fast.numba_kernels().check_verts_bounds_kernel(verts)
+            if not finite or max_coord > 1e3:
+                if not finite:
+                    raise SolverDiverged(i, "non-finite coordinates", terms)
+                raise SolverDiverged(i, f"coordinates exploded (|x|max={max_coord:.3g})", terms)
+
+        return verts, moved
