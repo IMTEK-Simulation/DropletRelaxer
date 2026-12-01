@@ -7,19 +7,26 @@
 1. $V_0\gets$ target volume (from the start mesh); build $L$; factorize $M=I+\alpha L$ once per topology.
 2. **for** $n=n_0,n_0+1,\dots$
     1. sphere centre $\mathbf c(n)$; wetted set and loop;
-    2. assemble $g$ as in @sec-assembly; store the force;
+    2. assemble $g$ as in @sec-assembly; store the force; *(evaluate)*
     3. **if** $\lVert g\rVert<\text{tol}$: **stop**;
-    4. solve $M\,g_{\mathrm{Sob}}=g$ componentwise (@eq-sobolev-grad);
-    5. $\delta x\gets-\eta\,g_{\mathrm{Sob}}$, capped per vertex (@eq-trust-region);
-    6. $x\gets x+\delta x$; ring $z\gets0$;
-    7. every $N$ iterations: tangential smoothing;
-    8. re-embed the base; relax the interior of the wetted patch and project it onto the sphere;
-    9. finiteness and explosion guards; yield the state to the driver.
+    4. solve $M\,g_{\mathrm{Sob}}=g$ componentwise (@eq-sobolev-grad); *(preconditioner)*
+    5. $\delta x\gets-\eta\,g_{\mathrm{Sob}}$, capped per vertex (@eq-trust-region); *(stepper)*
+    6. $x\gets x+\delta x$; ring $z\gets0$; *(stepper)*
+    7. every $N$ iterations: tangential smoothing; *(post_step)*
+    8. re-embed the base; relax the interior of the wetted patch and project it onto the sphere; *(post_step)*
+    9. finiteness and explosion guards; *(post_step)* yield the state to the driver.
 :::
+
+The words in parentheses name the piece that does the step
+(`DropletRelaxer.problem.DropletProblem.evaluate`,
+`DropletRelaxer.preconditioner.SobolevPreconditioner`,
+`DropletRelaxer.steppers.GradientDescent`,
+`DropletRelaxer.problem.DropletProblem.post_step`); `DropletRelaxer.solver.relax`
+is the loop around them (@sec-solver-methods).
 
 Numerical devices (not derived from the energy; they change the path or mesh quality, not the minimizer of the model):
 
-- **Sobolev solve.** `scipy.sparse.linalg.factorized` of $I+\alpha L$ (`energy.build_laplacian`); factorized again only after a topology change; applied to $x,y,z$ separately. Default $\alpha=3$.
+- **Sobolev solve.** `scipy.sparse.linalg.factorized` of $I+\alpha L$ (`energy.build_laplacian`); factorized again only after a topology change; applied to $x,y,z$ separately. Default $\alpha=3$. With `solver.preconditioner = "none"` the step uses the plain gradient instead (@sec-solver-methods).
 
 - **Trust region.** @eq-trust-region with $f=$ `max_step_fraction` $=0.3$; the floor is $\tfrac14$ of the median edge length.
 
@@ -33,6 +40,47 @@ Numerical devices (not derived from the energy; they change the path or mesh qua
 
 **Model limitations (measured).** The wetted vertices are held by a *bilateral* constraint and detach only through remeshing. A wall-ring hysteresis of about $4\%$ remains at $\theta_Y=120^\circ$; it is independent of the speed and its cause is not isolated.
 The relaxation is a pseudo-time process without inertia, viscosity or contact-line friction.
+
+## Solver methods and work counters {#sec-solver-methods}
+
+The iteration is split into exchangeable pieces. A *problem*
+(`DropletRelaxer.problem.DropletProblem`, one per mesh topology) knows the
+energy and its gradient (`evaluate`, which returns the value of every energy
+term, the projected gradient, the force on the sphere and the wetted set) and
+what happens to the mesh after a step (`post_step`). A *preconditioner* turns
+the gradient into a search direction. A *stepper*
+(`DropletRelaxer.steppers.Stepper`) turns the direction into new positions.
+`DropletRelaxer.solver.relax` only runs the loop; the sphere motion, the
+convergence test and the quasi-static bookkeeping are the same for every
+method.
+
+| Setting | Values | Meaning |
+|:---|:---|:---|
+| `solver.method` | `"gd"` | Gradient descent with fixed $\eta$ and trust region (@eq-explicit-euler, @eq-trust-region); the only method so far. |
+| `solver.preconditioner` | `"sobolev"` (default), `"none"` | $(I+\alpha L)^{-1}g$ (@eq-sobolev-grad), or the plain gradient. |
+
+The allowed values are listed in `DropletRelaxer.config.CHOICES` and checked
+when a scenario is loaded, so a misspelt value stops `droplet-relax` before a
+run file is created. `"none"` is the same as `"sobolev"` with
+$\alpha=0$ bit for bit; it needs a much smaller learning rate (about $0.05$
+instead of $0.25$ for the default drop) and slows down as the mesh is refined,
+but it reaches the same equilibrium.
+
+`post_step` reports whether it moved vertices on its own (tangential smoothing,
+the wetted patch). A stepper that remembers earlier steps (planned: L-BFGS,
+nonlinear CG) must then forget them, as it must when the sphere moves on to the
+next quasi-static position and after a rollback; `relax` calls the stepper's
+`reset` in these cases. Gradient descent remembers nothing. A stepper's
+`get_state`/`set_state` is what a checkpoint must hold for a bit-identical
+restart; for gradient descent it is empty.
+
+**Work counters.** To compare methods by the work they need rather than by
+iterations, the driver counts the energy/gradient evaluations and the sparse
+preconditioner solves over the whole run (across remeshes and restarts). Both
+are in the result of `DropletRelaxer.driver.Driver.run` (`evaluations`,
+`precond_solves`), in the final log line "Solver work" and in the checkpoints. For gradient descent each counts one per
+iteration (no solve with `"none"`, and none for the iteration that meets
+`grad_tol`).
 
 ## Optional CPU acceleration {#sec-optional-cpu-acceleration}
 

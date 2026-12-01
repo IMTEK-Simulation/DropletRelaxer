@@ -33,3 +33,14 @@ bit-identically.
   convergence.
 - `droplet-relax run` and `restart` exit with status 3 when the relaxation
   diverged (was 0), so job scripts and SLURM can detect it.
+- The solver is split into exchangeable pieces: `problem.DropletProblem`
+  (energy, gradient and force; mesh maintenance after a step),
+  `preconditioner.py` and `steppers.py`; `solver.relax` is the loop around
+  them. Results are bit-identical to before.
+- New settings `solver.method` (`"gd"`, the only method so far) and
+  `solver.preconditioner` (`"sobolev"` as before, or `"none"`). Settings with
+  a fixed set of values are checked when the scenario is loaded; a wrong value
+  ends `droplet-relax` with status 2 before a run file is created.
+- The driver counts energy/gradient evaluations and preconditioner solves
+  over the whole run (also across restarts): in the result of `Driver.run`,
+  the final log and the checkpoints, for comparing solver methods by work.

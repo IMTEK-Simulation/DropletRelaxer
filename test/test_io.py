@@ -91,6 +91,8 @@ def test_restart_after_kill_reproduces_uninterrupted_run(tmp_path):
     res = Driver(cfg, sinks=[H5Writer(path, append=True)], restart=ck).run()
     assert np.array_equal(res["verts"], full["verts"]) and res["energy"] == full["energy"]
     assert res["remeshes"] == full["remeshes"]
+    # the work counters continue from the checkpoint
+    assert (res["evaluations"], res["precond_solves"]) == (full["evaluations"], full["precond_solves"]) == (430, 430)
     with RunFile(path) as rf:
         assert rf.status == "finished" and len(rf) == len(rec_full.frames)
         for a, b in zip(rec_full.frames, rf.frames()):
