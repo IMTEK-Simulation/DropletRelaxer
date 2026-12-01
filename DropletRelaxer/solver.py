@@ -19,14 +19,30 @@ import numpy as np
 from . import _fast
 from .energy import area_and_grad
 from .obstacle import sphere_center_at
-from .preconditioner import SobolevPreconditioner
+from .config import CHOICES, ConfigError
+from .preconditioner import IdentityPreconditioner, SobolevPreconditioner
 from .problem import DropletProblem, SolverDiverged  # noqa: F401 (SolverDiverged re-exported)
 from .steppers import GradientDescent
 
 
+def make_preconditioner(problem, solver_cfg):
+    """The preconditioner configured in `solver_cfg.preconditioner`
+    (allowed values: config.CHOICES)."""
+    name = getattr(solver_cfg, "preconditioner", "sobolev")
+    if name == "sobolev":
+        return SobolevPreconditioner(problem, solver_cfg.sobolev_alpha)
+    if name == "none":
+        return IdentityPreconditioner(problem)
+    raise ConfigError(f"solver.preconditioner = {name!r}: choose one of {CHOICES['solver', 'preconditioner']}")
+
+
 def make_stepper(problem, solver_cfg):
-    """The step rule configured in `solver_cfg` for `problem`."""
-    precond = SobolevPreconditioner(problem, solver_cfg.sobolev_alpha)
+    """The step rule configured in `solver_cfg.method` for `problem`
+    (allowed values: config.CHOICES)."""
+    name = getattr(solver_cfg, "method", "gd")
+    if name != "gd":
+        raise ConfigError(f"solver.method = {name!r}: choose one of {CHOICES['solver', 'method']}")
+    precond = make_preconditioner(problem, solver_cfg)
     return GradientDescent(problem, precond, solver_cfg.learning_rate,
                            getattr(solver_cfg, "max_step_fraction", 0.0))
 

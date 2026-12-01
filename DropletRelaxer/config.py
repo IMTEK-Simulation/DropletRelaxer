@@ -204,15 +204,32 @@ class SolverConfig:
     (see the method comparison) minimizes area at fixed volume
     (penalty formulation)."""
 
+    method: str = "gd"
+    """Step rule (solver.make_stepper, steppers.py). "gd": gradient
+    descent along the preconditioned gradient with the fixed step
+    `learning_rate` and the per-vertex trust region `max_step_fraction`.
+    (The only method so far; the setting exists so that others can be
+    added and compared.)"""
+
+    preconditioner: str = "sobolev"
+    """How the energy gradient is turned into a search direction
+    (preconditioner.py). "sobolev": (I + sobolev_alpha L)^-1 gradient
+    with L the graph Laplacian of the dome, factorized once per mesh
+    topology. "none": the plain gradient (no factorization; gives the
+    same result as "sobolev" with sobolev_alpha = 0, but needs a much
+    smaller learning_rate than the default, and convergence slows down
+    with mesh refinement)."""
+
     learning_rate: float = 0.25
     """Step size per iteration. Too large -> the mesh can "overshoot"
     or degenerate; too small -> slow convergence."""
 
     sobolev_alpha: float = 3.0
     """Strength of the Laplacian smoothing of the gradient (Sobolev
-    preconditioning). 0 = plain (unpreconditioned) gradient descent.
-    Larger = smoother but still global motions; see the method
-    comparison for the effect on convergence speed."""
+    preconditioning, preconditioner = "sobolev"; ignored for "none").
+    0 = plain (unpreconditioned) gradient descent. Larger = smoother but
+    still global motions; see the method comparison for the effect on
+    convergence speed."""
 
     volume_penalty: float = 50.0
     """Weight k in E(x) = Area(x) + k * (Volume(x) - V0)^2.
@@ -683,7 +700,23 @@ def from_table(table):
         if not isinstance(values, dict):
             raise ConfigError(f"'{name}' must be a table ([{name}])")
         dataclass_from_dict(getattr(cfg, name), values, name)
+    check_choices(cfg)
     return cfg
+
+
+# String fields with a fixed set of values, checked when a scenario is loaded.
+CHOICES = {
+    ("solver", "method"): ("gd",),
+    ("solver", "preconditioner"): ("sobolev", "none"),
+}
+
+
+def check_choices(cfg):
+    """ConfigError unless every field in CHOICES has one of its allowed values."""
+    for (group, name), allowed in CHOICES.items():
+        value = getattr(getattr(cfg, group), name)
+        if value not in allowed:
+            raise ConfigError(f"{group}.{name} = {value!r}: choose one of {', '.join(map(repr, allowed))}")
 
 
 def loads(text, overrides=()):
