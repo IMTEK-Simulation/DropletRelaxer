@@ -200,7 +200,7 @@ for any triangulation of the polygon, folded or not. The gradient of
 @eq-area-grad-vi--@eq-area-grad-vjvk with each triangle's contribution multiplied by its weight.
 
 **Heterogeneous wall: polygon flux.** Let the contact polygon be $P$ and
-let $\mathbf F$ be the field of @eq-flux-field with $\operatorname{div}\mathbf F=s$.
+let $\mathbf F$ be the field of a defect (@eq-flux-field for a disc) with $\operatorname{div}\mathbf F=s$.
 By the divergence theorem, $\int_P s\,\mathrm{d}A=\oint_{\partial P}\mathbf F\cdot\mathbf n\,\mathrm{d}l$; on each straight
 edge $e=[p_a,p_b]$ the integrand is smooth (piecewise polynomial in the edge parameter divided by $\rho$), and
 $$
@@ -211,12 +211,12 @@ transition layer of $s$ relative to the edge length. The exact first variation
 @eq-anomaly-variation is discretized with the same quadrature and the piecewise linear
 hat function $\varphi_a$ of vertex $a$ on the adjacent edges:
 $$
-\frac{\partial E_{\mathrm{anom}}}{\partial \mathbf p_a}
+\frac{\partial E_{\mathrm{def}}}{\partial \mathbf p_a}
   =-\gamma_{lv}(\kappa_a-\kappa_0)\sum_{e\ni a}\sum_q w_q\,s(\rho(\xi_q))\,\varphi_a(\xi_q)\,\mathbf n_e|e|.
 $$ {#eq-anomaly-discrete-grad}
-Only contact-line vertices carry a gradient. For a polygon fully inside the disc ($s\equiv1$) the quadrature
+with $s$ evaluated at the node for the defect's shape. Only contact-line vertices carry a gradient. For a polygon fully inside the defect ($s\equiv1$) the quadrature
 reproduces $\partial A_{\mathrm{proj}}/\partial\mathbf p_a$, i.e. it is consistent with @eq-shoelace-grad,
-and for a polygon not touching the disc both vanish.
+and for a polygon not touching the defect both vanish.
 
 **Sphere wetting: solid angle by turning angles.** For the loop of unit vectors
 $u_j=(p_j-\mathbf c)/R$ of the wetted-patch boundary on the sphere, the enclosed

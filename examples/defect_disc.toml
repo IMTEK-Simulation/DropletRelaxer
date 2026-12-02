@@ -1,13 +1,13 @@
 # Sphere dragged across a circular hydrophobic spot on an otherwise smooth
-# wall (wettability anomaly, see anomaly.py).
+# wall (a chemical defect, see defects.py).
 #
-#     droplet-relax run examples/anomaly.toml -o anomaly.vtkhdf
+#     droplet-relax run examples/defect_disc.toml -o defect.vtkhdf
 
 [roughness]
 enabled = false
 
-[anomaly]
-enabled = true
+[[defects]]
+shape = "disc"
 center_xy = [40.0, 0.0]
 radius = 20.0
 contact_angle_deg = 120.0

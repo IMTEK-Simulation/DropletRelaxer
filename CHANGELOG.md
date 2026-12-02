@@ -56,3 +56,12 @@ bit-identically.
   cylinder. Contact-line vertices on the strip are kept evenly spaced by a
   weak spring along y; smoothing works across the seam.
   `examples/strip_cylinder.toml`.
+- Chemical defects: any number of `[[defects]]` tables, each a disc or a
+  stripe (band of given half width and direction, e.g. a missing row of
+  particles) with its own contact angle and smooth edge; their Young terms
+  add up, evaluated exactly as contact-line fluxes with analytic gradients
+  (`defects.py`). Stripes along y also work on the periodic strip.
+  **Breaking:** the table `[anomaly]` is gone; a former anomaly is a
+  `[[defects]]` entry with `shape = "disc"` and the same values (results are
+  bit-identical). Old scenario and run files with `[anomaly]` are not read.
+  `examples/defect_disc.toml` (was `anomaly.toml`).

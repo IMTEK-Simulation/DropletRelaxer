@@ -16,13 +16,14 @@ import numpy as np
 import pytest
 
 from DropletRelaxer.analysis import surface_free_energy
+from DropletRelaxer.config import DefectConfig
 from DropletRelaxer.energy import area_and_grad, substrate_penetration_energy_and_grad, volume_and_grad
 from DropletRelaxer.solver import relax
 from DropletRelaxer.substrate import BaseEmbedder, base_triangle_mask
 from runhelpers import scaled_setup, static_cfg
 
 
-def _setup(closed, angle, anomaly):
+def _setup(closed, angle, defect=None):
     cfg = static_cfg(angle)
     cfg.mesh.base_mesh_enabled = closed
     cfg.solver.sobolev_alpha = 0.0
@@ -30,18 +31,18 @@ def _setup(closed, angle, anomaly):
     cfg.solver.tangential_smoothing_every = 0
     cfg.solver.learning_rate = 1e-3
     v, t, b, mask, V0 = scaled_setup(cfg)
-    if anomaly:
-        r0 = float(np.hypot(v[b, 0], v[b, 1]).mean())
-        cfg.anomaly.enabled = True
-        cfg.anomaly.center_xy = (r0, 0.0)       # the disc edge crosses the contact line
-        cfg.anomaly.radius = 0.4 * r0
-        cfg.anomaly.contact_angle_deg = 60.0
+    r0 = float(np.hypot(v[b, 0], v[b, 1]).mean())
+    if defect == "disc":                        # the disc edge crosses the contact line
+        cfg.defects = [DefectConfig(shape="disc", center_xy=(r0, 0.0), radius=0.4 * r0, contact_angle_deg=60.0)]
+    elif defect == "stripe":                    # an oblique stripe across the contact line
+        cfg.defects = [DefectConfig(shape="stripe", center_xy=(0.8 * r0, 0.0), radius=0.3 * r0, angle_deg=75.0,
+                                    contact_angle_deg=150.0)]
     return cfg, v, t, b, mask, V0
 
 
 def _solver_gradient(cfg, v, t, b, mask, V_target):
     out = list(relax(v.copy(), t, b, mask, cfg.solver, None, stop_iter=1, V_target=V_target,
-                     anomaly_cfg=cfg.anomaly))
+                     defects=cfg.defects))
     assert [o[0] for o in out] == [0, 1]
     return (out[0][1] - out[1][1]) / cfg.solver.learning_rate
 
@@ -57,9 +58,9 @@ def _total_energy(cfg, x, t, b, lv, V_target):
 
 @pytest.mark.parametrize("closed", [True, False], ids=["closed-mesh", "open-mesh"])
 @pytest.mark.parametrize("angle", [60.0, 120.0])
-@pytest.mark.parametrize("anomaly", [False, True], ids=["homogeneous", "anomaly"])
-def test_solver_gradient_is_the_derivative_of_the_total_energy(closed, angle, anomaly, rng):
-    cfg, v, t, b, mask, V0 = _setup(closed, angle, anomaly)
+@pytest.mark.parametrize("defect", [None, "disc", "stripe"], ids=["homogeneous", "disc", "stripe"])
+def test_solver_gradient_is_the_derivative_of_the_total_energy(closed, angle, defect, rng):
+    cfg, v, t, b, mask, V0 = _setup(closed, angle, defect)
     V_target = 1.03 * V0                        # a non-zero volume penalty
     base_tri = base_triangle_mask(v, t, b)
     assert base_tri.any() == closed
@@ -74,9 +75,9 @@ def test_solver_gradient_is_the_derivative_of_the_total_energy(closed, angle, an
     if closed:
         base_int = np.setdiff1d(np.unique(t[base_tri]), b)
         free[base_int] = False                  # placed by the ring, no own degrees of freedom
-    # the anomaly's Gauss quadrature makes its gradient exact only to ~1e-4 at
+    # the defects' Gauss quadrature makes their gradient exact only to ~1e-4 at
     # the default node count (test_wetting_anomaly.py)
-    rel = 1e-4 if anomaly else 1e-5
+    rel = 1e-4 if defect else 1e-5
     for _ in range(3):
         d = np.where(free, rng.standard_normal(v.shape), 0.0)
         d /= np.linalg.norm(d)
@@ -93,7 +94,7 @@ def test_reported_energy_depends_on_the_contact_angle_for_the_open_mesh():
     energies = {}
     for closed in (True, False):
         for angle in (60.0, 120.0):
-            cfg, v, t, b, _, _ = _setup(closed, angle, anomaly=False)
+            cfg, v, t, b, _, _ = _setup(closed, angle)
             lv = ~base_triangle_mask(v, t, b)
             energies[closed, angle] = surface_free_energy(cfg, v, t, b, float(area_and_grad(v, t)[2][lv].sum()))
     for angle in (60.0, 120.0):
@@ -107,7 +108,7 @@ def test_reported_energy_depends_on_the_contact_angle_for_the_open_mesh():
 def _problem(cfg, v, t, b, V_target, roughness=None):
     from DropletRelaxer import _fast
     from DropletRelaxer.problem import DropletProblem
-    return DropletProblem(v, t, b, cfg.solver, cfg.obstacle, V_target, anomaly_cfg=cfg.anomaly,
+    return DropletProblem(v, t, b, cfg.solver, cfg.obstacle, V_target, defects=cfg.defects,
                           roughness=roughness, native=_fast.use_native_kernels())
 
 
@@ -125,7 +126,7 @@ def _sphere_state(wetting, n_iter=300):
     return cfg, out[-1], t, b, V0
 
 
-@pytest.mark.parametrize("case", ["closed", "open", "anomaly", "roughness", "wetting-sphere"])
+@pytest.mark.parametrize("case", ["closed", "open", "disc", "stripe", "roughness", "wetting-sphere"])
 def test_evaluate_energy_matches_the_reported_energy(backend, case):
     from DropletRelaxer.roughness import make_roughness_field
     roughness = None
@@ -133,7 +134,7 @@ def test_evaluate_energy_matches_the_reported_energy(backend, case):
         cfg, (_, v, A, _, c, loop), t, b, V0 = _sphere_state(wetting=True)
         assert loop is not None                          # really in wetting contact
     else:
-        cfg, v, t, b, _, V0 = _setup(case != "open", 120.0, anomaly=case == "anomaly")
+        cfg, v, t, b, _, V0 = _setup(case != "open", 120.0, defect=case if case in ("disc", "stripe") else None)
         c = None
         if case == "roughness":
             ring = v[b, :2]
@@ -145,7 +146,7 @@ def test_evaluate_energy_matches_the_reported_energy(backend, case):
     reported = surface_free_energy(cfg, v, t, b, ev.A, c, loop, roughness)
     assert ev.E_surface == pytest.approx(reported, rel=1e-12)
     expected_terms = {"surface", "volume_penalty", "substrate"} | {
-        "open": {"wall"}, "anomaly": {"anomaly"}, "roughness": {"roughness"},
+        "open": {"wall"}, "disc": {"defects"}, "stripe": {"defects"}, "roughness": {"roughness"},
         "wetting-sphere": {"sphere", "wetting"}}.get(case, set())
     assert set(ev.energies) == expected_terms
 

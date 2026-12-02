@@ -18,7 +18,7 @@ silently go stale when code moves.
 | @eq-penalty, @eq-penalty-grad | `DropletRelaxer.problem.DropletProblem.evaluate` | Penalty gradient |
 | @sec-meshes | `DropletRelaxer.mesh.build_dof_mask` | Contact-line DOFs |
 | @eq-shoelace, @eq-shoelace-grad | `DropletRelaxer.energy.substrate_wall_energy_and_grad`, `DropletRelaxer.substrate.add_base_mesh` | Wall energy / base |
-| @eq-anomaly-quad, @eq-anomaly-discrete-grad | `DropletRelaxer.anomaly.anomaly_wall_energy_and_grad` | Wettability anomaly |
+| @eq-anomaly-quad, @eq-anomaly-discrete-grad | `DropletRelaxer.defects.defects_energy_and_grad`, `DropletRelaxer.defects.disc_integral_and_grad`, `DropletRelaxer.defects.stripe_integral_and_grad` | Chemical defects (disc, stripe) |
 | @eq-sphere-penalty | `DropletRelaxer.obstacle.sphere_contact_energy_and_grad` | Collision / adhesion |
 | @eq-solid-angle, @eq-sphere-wetting-energy | `DropletRelaxer.wetting.sphere_wetting_energy_and_grad` | Sphere wetting |
 | @eq-force-discrete | `DropletRelaxer.problem.DropletProblem.evaluate` | Force on the sphere |

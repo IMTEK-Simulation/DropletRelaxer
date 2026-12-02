@@ -7,7 +7,7 @@ from dataclasses import fields, is_dataclass
 
 import pytest
 
-from DropletRelaxer.config import Config, ConfigError, apply_volume_scale, dumps, field_docs, loads
+from DropletRelaxer.config import Config, ConfigError, apply_volume_scale, dumps, field_docs, group_class, loads
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -64,7 +64,7 @@ def test_viewer_table_is_ignored_by_the_solver():
 def test_every_field_is_documented():
     missing = {}
     for group in fields(Config):
-        cls = group.type
+        cls = group_class(group)
         assert is_dataclass(cls)
         docs = field_docs(cls)
         missing[group.name] = [f.name for f in fields(cls) if not docs.get(f.name)]
@@ -140,7 +140,7 @@ if mode == 'old-numba':
 
 from DropletRelaxer.cli import main
 
-args = ['run', '-q', '--set', 'solver.n_iterations=15', '--set', 'anomaly.enabled=true']
+args = ['run', '-q', '--set', 'solver.n_iterations=15', '--set', 'defects=[{shape="disc"}]']
 if mode == 'flag':
     args.append('--native-kernels')
 raise SystemExit(main(args))

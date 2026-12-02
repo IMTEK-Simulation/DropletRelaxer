@@ -1,14 +1,13 @@
-"""Sphere wetting (solid angle), sphere penalty, wetted-set detection, anomaly."""
+"""Sphere wetting (solid angle), sphere penalty, wetted-set detection, disc defect."""
 import numpy as np
 import pytest
-from types import SimpleNamespace
 
 from kernel_parity_helpers import assert_bits
 from numhelpers import fd_gradient, rel_err
 from DropletRelaxer.wetting import (patch_solid_angle, sphere_wetting_energy_and_grad, compute_wetted_set,
                      wetted_boundary_loop)
 from DropletRelaxer.obstacle import sphere_contact_energy_and_grad
-from DropletRelaxer.anomaly import (s_profile, disc_integral_and_grad, anomaly_wall_energy_and_grad)
+from DropletRelaxer.defects import s_profile, disc_integral_and_grad, defects_energy_and_grad
 
 
 # ------------------------------------------------------------------ sphere
@@ -223,17 +222,22 @@ def test_disc_integral_gradient_matches_finite_differences(frac, rng):
     assert rel_err(g96.reshape(-1)[sel], gfd96.reshape(-1)[sel]) < 1e-7
 
 
-def test_anomaly_energy_formula_and_gradient(rng):
-    cfg = SimpleNamespace(enabled=True, center_xy=(0.7, 0.2), radius=3.0, contact_angle_deg=120.0,
-                          transition_fraction=0.1)
+def test_defect_energy_formula_and_sum(rng):
+    from DropletRelaxer.config import DefectConfig
+    disc = DefectConfig(shape="disc", center_xy=(0.7, 0.2), radius=3.0, contact_angle_deg=120.0)
+    stripe = DefectConfig(shape="stripe", center_xy=(-1.0, 0.0), radius=0.8, angle_deg=60.0, contact_angle_deg=40.0)
     v = _polygon(50, r=3.3, rng=rng, jitter=0.02)
+    ring = np.arange(50)
     gamma, kappa0 = 0.88, np.cos(np.radians(90.0))
-    E, g = anomaly_wall_energy_and_grad(v, np.arange(50), cfg, gamma, kappa0)
-    I = disc_integral_and_grad(v, np.arange(50), cfg.center_xy, cfg.radius, cfg.transition_fraction)[0]
-    assert E == pytest.approx(-gamma * (np.cos(np.radians(120.0)) - kappa0) * I, rel=1e-12)
-    # same contact angle as the wall: no contrast, no energy
-    cfg.contact_angle_deg = 90.0
-    E0, g0 = anomaly_wall_energy_and_grad(v, np.arange(50), cfg, gamma, kappa0)
-    assert E0 == 0.0 and np.all(g0 == 0.0)
-    cfg.enabled = False
-    assert anomaly_wall_energy_and_grad(v, np.arange(50), cfg, gamma, kappa0)[0] == 0.0
+    E, g = defects_energy_and_grad(v, ring, [disc], gamma, kappa0)
+    I, gI = disc_integral_and_grad(v, ring, disc.center_xy, disc.radius, disc.transition_fraction)
+    dk = np.cos(np.radians(120.0)) - kappa0
+    assert E == -gamma * dk * I and np.array_equal(g, -gamma * dk * gI)     # the former anomaly, bit for bit
+    # several defects add up
+    E2, g2 = defects_energy_and_grad(v, ring, [disc, stripe], gamma, kappa0)
+    Es, gs = defects_energy_and_grad(v, ring, [stripe], gamma, kappa0)
+    assert E2 == pytest.approx(E + Es, rel=1e-14) and np.allclose(g2, g + gs, rtol=0, atol=1e-14)
+    # same contact angle as the wall: no contrast, no term
+    disc.contact_angle_deg = 90.0
+    assert defects_energy_and_grad(v, ring, [disc], gamma, kappa0) == (0.0, None)
+    assert defects_energy_and_grad(v, ring, [], gamma, kappa0) == (0.0, None)

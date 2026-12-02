@@ -149,7 +149,7 @@ class Driver:
         cfg = self.cfg
         solver_gen = relax(verts, tris, boundary_idx, mask, cfg.solver, cfg.obstacle,
                            start_iter=start_iter, stop_iter=total_iters, V_target=V0, diag=diag,
-                           anomaly_cfg=cfg.anomaly, roughness=self.roughness_field, quasi=quasi,
+                           defects=cfg.defects, roughness=self.roughness_field, quasi=quasi,
                            periodic=self.periodic, _topology=topology)
         if quasi is not None:
             quasi.energy_fn = lambda v_, A_, c_, w_: surface_free_energy(cfg, v_, tris, boundary_idx, A_, c_, w_,
@@ -285,16 +285,19 @@ class Driver:
         self._log(f"        Area A0={A0:.5f}, Volume V0={V0:.5f}{' (per cell)' if periodic is not None else ''}, "
                   f"{size_name} r0={r0:.5f}, gamma_lv={cfg.solver.gamma_lv:g}")
 
-        if cfg.anomaly.enabled:
+        if cfg.defects:
             _ring = verts[boundary_idx, :2]
-            _edge = float(np.linalg.norm(np.roll(_ring, -1, axis=0) - _ring, axis=1).mean())
-            _w = cfg.anomaly.transition_fraction * cfg.anomaly.radius
-            self._log(f"Wettability anomaly: disc centre {tuple(cfg.anomaly.center_xy)}, radius "
-                      f"{cfg.anomaly.radius:g}, theta = {cfg.anomaly.contact_angle_deg:g} deg (wall: "
-                      f"{cfg.solver.contact_angle_deg:g} deg), transition width {_w:.3g}; initial "
-                      f"contact-line edge length {_edge:.3g}"
-                      + ("  -- NOTE: the transition is narrower than the contact-line edge length; "
-                         "the contact line resolves it only coarsely." if _w < _edge else "."))
+            # median: on the strip the ring is closed by two long segments along the seams
+            _edge = float(np.median(np.linalg.norm(np.roll(_ring, -1, axis=0) - _ring, axis=1)))
+            self._log(f"Chemical defects (wall: theta = {cfg.solver.contact_angle_deg:g} deg; initial "
+                      f"contact-line edge length {_edge:.3g}):")
+            for k, d in enumerate(cfg.defects):
+                _w = d.transition_fraction * d.radius
+                where = (f"disc centre {tuple(d.center_xy)}, radius {d.radius:g}" if d.shape == "disc" else
+                         f"stripe through {tuple(d.center_xy)} at {d.angle_deg:g} deg, half width {d.radius:g}")
+                self._log(f"  [{k}] {where}, theta = {d.contact_angle_deg:g} deg, transition width {_w:.3g}"
+                          + ("  -- NOTE: narrower than the contact-line edge length; the contact line "
+                             "resolves it only coarsely." if _w < _edge else ""))
         if cfg.roughness.enabled:
             _ring = verts[boundary_idx, :2]
             _edge = float(np.linalg.norm(np.roll(_ring, -1, axis=0) - _ring, axis=1).mean())

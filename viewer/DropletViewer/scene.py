@@ -1,6 +1,6 @@
 """
 The 3D scene: the droplet surface coloured by mean curvature, substrate grid,
-roughness/anomaly overlays, the sphere, both contact lines, the info texts and
+roughness/defect overlays, the sphere, both contact lines, the info texts and
 the progress bar, plus the two charts (charts.py). `Scene` bundles all actors
 and shows a Frame (io.frame) -- from the live driver or from a run file.
 """
@@ -265,22 +265,39 @@ def make_substrate_mesh(plotter, size, resolution, center_y=0.0, length_y=None):
     return plane
 
 
-def make_anomaly_disc(plotter, anomaly_cfg, wall_angle_deg, size):
-    """Translucent disc (+ outline) on the substrate marking the circular
-    wettability anomaly (anomaly.py): blue = more hydrophilic than the
-    surrounding wall, violet = more hydrophobic. Sits a hair ABOVE z = 0 so it
-    is visible through the (translucent) droplet and over its flat base."""
-    cx, cy = anomaly_cfg.center_xy
-    r = anomaly_cfg.radius
+def make_defects(plotter, defects, wall_angle_deg, size, strip=None):
+    """Translucent patches (+ outlines) on the substrate marking the chemical
+    defects (defects.py): blue = more hydrophilic than the surrounding wall,
+    violet = more hydrophobic. A disc is drawn as a disc, a stripe as a band
+    across the substrate grid (on the periodic strip over the cell and its
+    images). Sits a hair ABOVE z = 0 so it is visible through the
+    (translucent) liquid and over its flat base."""
     z = 2e-3 * size
-    color = "deepskyblue" if anomaly_cfg.contact_angle_deg < wall_angle_deg else "mediumorchid"
-    disc = pv.Disc(center=(cx, cy, z), inner=0.0, outer=r, normal=(0, 0, 1), r_res=1, c_res=96)
-    plotter.add_mesh(disc, color=color, opacity=0.35, lighting=False)
-    t = np.linspace(0.0, 2 * np.pi, 97)
-    ring = pv.lines_from_points(np.column_stack([cx + r * np.cos(t), cy + r * np.sin(t),
-                                                 np.full_like(t, z)]))
-    plotter.add_mesh(ring, color=color, line_width=2, lighting=False)
-    return disc
+    for d in defects:
+        color = "deepskyblue" if d.contact_angle_deg < wall_angle_deg else "mediumorchid"
+        cx, cy = d.center_xy
+        r = d.radius
+        if d.shape == "disc":
+            patch = pv.Disc(center=(cx, cy, z), inner=0.0, outer=r, normal=(0, 0, 1), r_res=1, c_res=96)
+            t = np.linspace(0.0, 2 * np.pi, 97)
+            outlines = [np.column_stack([cx + r * np.cos(t), cy + r * np.sin(t), np.full_like(t, z)])]
+        else:
+            phi = np.radians(d.angle_deg)
+            u = np.array([np.cos(phi), np.sin(phi), 0.0])          # along the centre line
+            m = np.array([-np.sin(phi), np.cos(phi), 0.0])         # across it
+            if strip is not None:                                   # along y over the cell and its images
+                W, n_images = strip
+                mid, half_len = np.array([cx, 0.5 * W, z]), 0.5 * (2 * n_images + 1) * W
+            else:                                                   # through the part nearest to the origin
+                p0 = np.array([cx, cy, 0.0])
+                mid, half_len = p0 - (p0 @ u) * u + [0.0, 0.0, z], 0.75 * size
+            corners = np.array([mid + sa * half_len * u + sb * r * m
+                                for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            patch = pv.PolyData(corners, faces=[4, 0, 1, 2, 3])
+            outlines = [corners[[0, 1]], corners[[3, 2]]]
+        plotter.add_mesh(patch, color=color, opacity=0.35, lighting=False)
+        for line in outlines:
+            plotter.add_mesh(pv.lines_from_points(line), color=color, line_width=2, lighting=False)
 
 
 def make_roughness_surface(plotter, field, size, opacity=0.75, cmap="coolwarm", resolution=240):
@@ -526,8 +543,8 @@ class Scene:
         if run.roughness_field is not None and vcfg.show_roughness:
             make_roughness_surface(plotter, run.roughness_field, vcfg.substrate_size,
                                    vcfg.roughness_opacity, vcfg.roughness_colormap)
-        if cfg.anomaly.enabled:
-            make_anomaly_disc(plotter, cfg.anomaly, cfg.solver.contact_angle_deg, vcfg.substrate_size)
+        if cfg.defects:
+            make_defects(plotter, cfg.defects, cfg.solver.contact_angle_deg, vcfg.substrate_size, self.strip)
         self.x_range, self.x_label = chart_axis(cfg, run.total_iters)
         (self.chart, self.line, self.marker,
          self.dchart, self.dline, self.dmarker) = make_energy_chart(plotter, self.x_range, self.x_label)

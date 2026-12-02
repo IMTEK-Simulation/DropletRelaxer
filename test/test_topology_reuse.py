@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from DropletRelaxer import driver, _fast, substrate
-from DropletRelaxer.anomaly import disc_integral_and_grad
+from DropletRelaxer.defects import disc_integral_and_grad
 from DropletRelaxer.mesh import _make_start_mesh_with_topology, build_dof_mask
 from DropletRelaxer.solver import relax
 from kernel_parity_helpers import assert_bits
@@ -134,7 +134,7 @@ def test_native_never_uses_topology_cache(monkeypatch, closed):
     assert driver.Driver(cfg).run()["remeshes"] >= 2
 
 
-def test_native_anomaly_does_not_use_fast_caches(monkeypatch):
+def test_native_disc_defect_does_not_use_fast_caches(monkeypatch):
     leggauss = np.polynomial.legendre.leggauss
     orders = []
 
@@ -143,7 +143,7 @@ def test_native_anomaly_does_not_use_fast_caches(monkeypatch):
         return leggauss(order)
 
     def unexpected_cache(*args, **kwargs):
-        pytest.fail("native anomaly used the fast setup cache")
+        pytest.fail("native disc defect used the fast setup cache")
 
     monkeypatch.setattr(_fast, "_native_requested", True)
     monkeypatch.setattr(_fast, "numba_kernels", unexpected_cache)

@@ -20,7 +20,7 @@ def _stage(cfg, v, t, b, mask, V0, c, n):
     cfg.obstacle.center_end = c
     diag, forces, last = {}, [], None
     for out in relax(v.copy(), t, b, mask, cfg.solver, cfg.obstacle, start_iter=0, stop_iter=n, V_target=V0,
-                     diag=diag, anomaly_cfg=cfg.anomaly):
+                     diag=diag, defects=cfg.defects):
         last = out
         if out[0] > n - 200:
             forces.append(diag["force"].copy())

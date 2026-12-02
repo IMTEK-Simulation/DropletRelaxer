@@ -48,7 +48,7 @@ def make_stepper(problem, solver_cfg):
 
 
 def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
-          start_iter=0, stop_iter=None, V_target=None, diag=None, anomaly_cfg=None, roughness=None, quasi=None,
+          start_iter=0, stop_iter=None, V_target=None, diag=None, defects=(), roughness=None, quasi=None,
           *, periodic=None, _topology=None):
     """Generator: yields (iteration, verts, area, volume, sphere_center,
     wetted_loop) for iterations start_iter+1 .. stop_iter (stop_iter
@@ -91,12 +91,12 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
         # Keep NumPy promotion rules, including the out-of-place position update.
         yield from _fast.native_iterations(relax(
             verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg, start_iter, stop_iter,
-            V_target, diag, anomaly_cfg, roughness, quasi, periodic=periodic,
+            V_target, diag, defects, roughness, quasi, periodic=periodic,
         ))
         return
 
     problem = DropletProblem(verts0, tris, boundary_idx, solver_cfg, obstacle_cfg, V_target,
-                             anomaly_cfg=anomaly_cfg, roughness=roughness, native=_fast.use_native_kernels(),
+                             defects=defects, roughness=roughness, native=_fast.use_native_kernels(),
                              topology=_topology, periodic=periodic)
     stepper = make_stepper(problem, solver_cfg)
     stop_iter = solver_cfg.n_iterations if stop_iter is None else stop_iter

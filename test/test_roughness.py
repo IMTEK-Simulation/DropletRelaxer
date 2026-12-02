@@ -131,7 +131,7 @@ def test_invalid_mode_and_cutoff():
 def test_surface_free_energy_contains_roughness_term():
     import DropletRelaxer.analysis as M
     from runhelpers import fresh_config, scaled_setup
-    cfg = fresh_config(); cfg.anomaly.enabled = False
+    cfg = fresh_config()
     verts, tris, b, mask = scaled_setup(cfg)[:4]
     A = 1.0
     E0 = M.surface_free_energy(cfg, verts, tris, b, A)

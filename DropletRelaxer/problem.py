@@ -17,7 +17,7 @@ import scipy.sparse as sp
 from scipy.sparse.csgraph import connected_components
 
 from . import _fast
-from .anomaly import anomaly_wall_energy_and_grad
+from .defects import defects_energy_and_grad
 from .energy import (
     area_and_grad, volume_and_grad, substrate_wall_energy_and_grad, substrate_penetration_energy_and_grad,
 )
@@ -62,7 +62,7 @@ class Evaluation:
         not the line spring, a mesh device): the value
         analysis.surface_free_energy reports, up to rounding."""
         return float(sum(v for k, v in self.energies.items()
-                         if k in ("surface", "wall", "anomaly", "roughness", "wetting")))
+                         if k in ("surface", "wall", "defects", "roughness", "wetting")))
 
 
 # Periodic strip: stiffness of the spring in y between neighbouring
@@ -111,14 +111,14 @@ class DropletProblem:
     """
 
     def __init__(self, verts0, tris, boundary_idx, solver_cfg, obstacle_cfg=None, V_target=None, *,
-                 anomaly_cfg=None, roughness=None, native, topology=None, periodic=None):
+                 defects=(), roughness=None, native, topology=None, periodic=None):
         self.native = native
         self.periodic = periodic
         # volume: origin-based for the droplet, z-flux for the periodic cell (strip.py)
         self._volume = volume_and_grad if periodic is None else periodic.volume_and_grad
         self.n_evaluations = 0     # calls of evaluate() (energy + gradient), for the work counters
         self.solver_cfg, self.obstacle_cfg = solver_cfg, obstacle_cfg
-        self.anomaly_cfg, self.roughness = anomaly_cfg, roughness
+        self.defects, self.roughness = list(defects or ()), roughness
         self.tris, self.boundary_idx = tris, boundary_idx
         n_verts = self.n_verts = verts0.shape[0]
         self.V0 = V_target if V_target is not None else self._volume(verts0, tris)[0]
@@ -236,7 +236,7 @@ class DropletProblem:
         volume far off the target."""
         self.n_evaluations += 1
         solver_cfg, obstacle_cfg = self.solver_cfg, self.obstacle_cfg
-        anomaly_cfg, roughness = self.anomaly_cfg, self.roughness
+        defects, roughness = self.defects, self.roughness
         tris, boundary_idx, fast = self.tris, self.boundary_idx, self.fast
         has_base, base_tri, base_vert = self.has_base, self.base_tri, self.base_vert
         tri_w0, lv_mask, edges, V0 = self.tri_w0, self.lv_mask, self.edges, self.V0
@@ -316,14 +316,15 @@ class DropletProblem:
             gE = gE + gamma * gW
             energies["wall"] = gamma * E_wall
 
-        if anomaly_cfg is not None and getattr(anomaly_cfg, "enabled", False):
-            # Circular wettability anomaly: extra Young term (kappa_a - kappa)
-            # on the contact-line vertices only (anomaly.py); independent of
-            # the sphere, so no contribution to the force on the sphere.
-            E_an, gAn = anomaly_wall_energy_and_grad(verts, boundary_idx, anomaly_cfg, gamma, kappa)
-            gE = gE + gAn
-            energies["anomaly"] = E_an
-            terms["anomaly"] = np.abs(gAn).max()
+        if defects:
+            # Chemical defects: extra Young term (kappa_d - kappa) on the
+            # contact-line vertices only (defects.py); independent of the
+            # obstacle, so no contribution to the force on it.
+            E_def, gDef = defects_energy_and_grad(verts, boundary_idx, defects, gamma, kappa)
+            if gDef is not None:
+                gE = gE + gDef
+                energies["defects"] = E_def
+                terms["defects"] = np.abs(gDef).max()
 
         if roughness is not None:
             # Random roughness / chemical disorder (roughness.py): extra Young

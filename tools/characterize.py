@@ -25,7 +25,7 @@ import time
 import numpy as np
 
 from DropletRelaxer import _fast
-from DropletRelaxer.config import Config
+from DropletRelaxer.config import Config, DefectConfig
 from DropletRelaxer.driver import Driver
 from DropletRelaxer.io import NullSink
 
@@ -54,10 +54,9 @@ def _open_mesh(cfg):
 
 def _anomaly(cfg):
     _sessile(cfg)
-    cfg.anomaly.enabled = True
-    cfg.anomaly.center_xy = (35.0, 0.0)             # the disc edge crosses the contact line (radius ~29)
-    cfg.anomaly.radius = 15.0
-    cfg.anomaly.contact_angle_deg = 60.0
+    # a disc defect whose edge crosses the contact line (radius ~29); recorded
+    # as the former [anomaly] with the same values
+    cfg.defects = [DefectConfig(shape="disc", center_xy=(35.0, 0.0), radius=15.0, contact_angle_deg=60.0)]
 
 
 def _roughness(cfg):

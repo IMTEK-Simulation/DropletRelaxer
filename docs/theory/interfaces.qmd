@@ -49,7 +49,7 @@ $$ {#eq-green}
 Consequently the wall energy needs no substrate surface mesh at all: it
 depends only on the contact line.
 
-## A Substrate with Spatially Varying Wettability {#sec-anomaly-theory}
+## Chemical Defects: Spatially Varying Wettability {#sec-anomaly-theory}
 
 If the Young angle varies over the substrate, $\kappa=\kappa(x,y)$,
 the wall energy generalizes to an integral over the wetted region
@@ -58,25 +58,32 @@ line):
 $$
 E_{\mathrm{wall}} = -\gamma_{lv}\int_{\Omega_{\mathrm{wet}}}\kappa(x,y)\,\mathrm{d}A .
 $$ {#eq-wall-heterogeneous}
-Consider a homogeneous wall ($\kappa_0=\cos\theta_0$) with a circular
-anomaly of centre $\mathbf p$, radius $r$ and angle $\theta_a$
-($\kappa_a=\cos\theta_a$). With a smooth indicator $s(\rho)$ of the disc,
-$\rho=|\mathbf x-\mathbf p|$, $\kappa=\kappa_0+(\kappa_a-\kappa_0)\,s$, and the
-energy splits into the homogeneous part @eq-wall-energy and
+Consider a homogeneous wall ($\kappa_0=\cos\theta_0$) with a chemical
+*defect* of angle $\theta_a$ ($\kappa_a=\cos\theta_a$), described by a smooth
+indicator $s$ (1 on the defect, 0 off it): $\kappa=\kappa_0+(\kappa_a-\kappa_0)\,s$,
+and the energy splits into the homogeneous part @eq-wall-energy and
 $$
-E_{\mathrm{anom}} = -\gamma_{lv}(\kappa_a-\kappa_0)\int_{\Omega_{\mathrm{wet}}} s(\rho)\,\mathrm{d}A .
+E_{\mathrm{def}} = -\gamma_{lv}(\kappa_a-\kappa_0)\int_{\Omega_{\mathrm{wet}}} s\,\mathrm{d}A .
 $$ {#eq-anomaly-energy}
+Several defects add their terms. Two shapes are implemented
+(`DropletRelaxer.config.DefectConfig`): a *disc* of centre $\mathbf p$ and
+radius $r$, with $s=s(\rho)$, $\rho=|\mathbf x-\mathbf p|$; and a *stripe*, an
+infinitely long band of half width $r$ whose centre line passes through
+$\mathbf p$ with unit normal $\mathbf m$, with $s=s(|d|)$ for the signed
+distance $d=(\mathbf x-\mathbf p)\cdot\mathbf m$ (a missing row of particles,
+for example). Both use the same radial profile:
 The indicator is $s=1$ for $\rho\le r-h$, $s=0$ for $\rho\ge r+h$ and, in the
 transition zone of total width $2h$, the quintic "smootherstep"
 $$
 s = 1-(10u^3-15u^4+6u^5),\qquad u=\frac{\rho-(r-h)}{2h}\in[0,1],
 $$ {#eq-smootherstep}
-which is $C^2$ (so $E_{\mathrm{anom}}$ has a continuous second derivative
+which is $C^2$ (so $E_{\mathrm{def}}$ has a continuous second derivative
 with respect to the contact line). The width is parametrized as
-$2h=f\,r$ with a fraction $f$ of the radius.
+$2h=f\,r$ with a fraction $f$ of the radius (half width).
 
-**Reduction to a contact-line integral.** Since $s$ is radial, the
-area integral can again be written as a boundary integral. Let
+**Reduction to a contact-line integral.** For each shape there is a field
+$\mathbf P$ with $\operatorname{div}\mathbf P=s$, so the area integral can again be
+written as a boundary integral. For the disc let
 $S(\rho)=\int_0^\rho s(r')\,r'\,\mathrm{d}r'$ (a polynomial on the transition zone,
 closed form) and define the vector field
 $$
@@ -89,6 +96,9 @@ $$
 $$ {#eq-anomaly-flux}
 with $\mathbf n$ the outward normal of the contact line in the plane.
 (At $\rho\to0$, $\mathbf P\to(\mathbf x-\mathbf p)/2$, so the field is regular.)
+For the stripe, $\mathbf P=F(d)\,\mathbf m$ with $F(d)=\int_0^d s(|t|)\,\mathrm{d}t$
+(odd, equal to $d$ inside, $r$ beyond the transition, a polynomial in
+between): $\operatorname{div}\mathbf P=F'(d)\,\mathbf m\cdot\nabla d=s$.
 The first variation of this boundary integral under a displacement
 $\delta\mathbf x$ of the contact line is
 $$
@@ -103,7 +113,7 @@ line sweeps over contributes to a change of the energy. (ii) For a hydrophilic
 patch ($\theta_a<\theta_0$) the energy as a function of the droplet position has
 a well of depth about $\gamma_{lv}(\kappa_a-\kappa_0)A_{\mathrm{covered}}$, for a
 hydrophobic one a hill of that height. (iii) The model has no contact-angle
-hysteresis: pinning at the patch edge arises only from this energy barrier.
+hysteresis: pinning at the defect edge arises only from this energy barrier.
 
 ## Wetting Energy on a Rigid Sphere {#sec-sphere-wetting-theory}
 
@@ -150,7 +160,7 @@ current liquid configuration exerts on the sphere (force balance).
 under lateral translations of sphere and droplet together, so the equilibrium
 energy $E^*(\mathbf c)$ does not depend on the lateral position and
 $F_x=F_y=0$ at equilibrium. A *lateral* force at equilibrium requires
-a symmetry-breaking substrate: with a wettability anomaly
+a symmetry-breaking substrate: with a chemical defect
 (@sec-anomaly-theory) $E^*(X)$ has a well or hill and
 $F_x=-\mathrm{d}E^*/\mathrm{d}X$. What a moving sphere in a real liquid experiences as
 friction additionally contains viscous dissipation and contact-angle

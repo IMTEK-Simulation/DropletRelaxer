@@ -193,10 +193,25 @@ to it.
 `examples/strip_cylinder.toml` dips a cylinder of radius 20 into the default
 ridge and drags it 30 units sideways in quasi-static steps.
 
+## Defects on the strip {#sec-strip-defects}
+
+Chemical defects (@sec-anomaly-theory) work on the strip if they repeat
+with the cell: stripes along $y$ (`shape = "stripe"`, `angle_deg = 90`),
+for example a missing row of particles; anything else is refused when the
+scenario is loaded. Their field $\mathbf P = F(d)\,\mathbf m$ points along
+$x$, so nothing flows through the two seam segments of the contact-line
+polygon, and the polygon integral is the integral over the wetted part of
+the cell. Several stripes add up.
+
+Checked (`test/test_defects.py`): a ridge next to a hydrophilic stripe
+($30^\circ$ on a $90^\circ$ wall) moves over it until the stripe is wetted
+completely; then the contact line sits just beyond the stripe's outer edge,
+the cross section is again the $90^\circ$ arc, and the defect term equals
+$-\gamma_{lv}\cos 30^\circ\,W\,2r$ to $2\cdot10^{-7}$.
+
 **Not yet available with the strip** (refused when the scenario is loaded):
-remeshing, the wettability anomaly and roughness. A restart takes the seam
-pairs from the start mesh, which is possible because the strip is not
-remeshed.
+remeshing and roughness. A restart takes the seam pairs from the start
+mesh, which is possible because the strip is not remeshed.
 
 ## Display
 

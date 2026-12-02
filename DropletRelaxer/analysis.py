@@ -4,7 +4,7 @@ plots is computed here (by the driver), not in the viewer."""
 
 import numpy as np
 
-from .anomaly import anomaly_wall_energy_and_grad
+from .defects import defects_energy_and_grad
 from .energy import cross3, substrate_wall_energy_and_grad
 from .substrate import base_triangle_mask
 from .wetting import compute_wetted_set, cylinder_wetted_area_and_grad, patch_solid_angle, wetted_boundary_loop
@@ -38,8 +38,8 @@ def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None
             # open dome (MeshConfig.base_mesh_enabled = False): the same Young
             # term from the contact-line polygon, as in the solver
             E += g * substrate_wall_energy_and_grad(verts, boundary_idx, kappa)[0]
-    if getattr(cfg, "anomaly", None) is not None and cfg.anomaly.enabled:
-        E += anomaly_wall_energy_and_grad(verts, boundary_idx, cfg.anomaly, g, kappa)[0]
+    if cfg.defects:
+        E += defects_energy_and_grad(verts, boundary_idx, cfg.defects, g, kappa)[0]
     if roughness is not None:
         E += roughness.energy_and_grad(verts, boundary_idx, g)[0]
     if (wetted_loop is not None and sphere_center is not None

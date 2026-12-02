@@ -1,9 +1,31 @@
 # Configuration {#sec-usage-configuration}
 
 All parameters live in dataclasses in `DropletRelaxer.config`, one per TOML
-table: `[mesh]`, `[solver]`, `[obstacle]`, `[output]`, `[anomaly]`,
-`[roughness]`, `[quasi]`. A scenario file sets only what differs from the
-defaults; an empty file is the default scenario.
+table: `[mesh]`, `[solver]`, `[obstacle]`, `[output]`, `[roughness]`,
+`[quasi]`, and the chemical defects on the substrate as a list of tables,
+one `[[defects]]` block per defect (`DropletRelaxer.config.DefectConfig`).
+A scenario file sets only what differs from the defaults; an empty file is
+the default scenario.
+
+```toml
+[[defects]]              # a hydrophobic disc
+shape = "disc"
+center_xy = [40.0, 0.0]
+radius = 20.0
+contact_angle_deg = 120.0
+
+[[defects]]              # a hydrophilic stripe along y (e.g. a missing particle row)
+shape = "stripe"
+center_xy = [-30.0, 0.0]
+angle_deg = 90.0
+radius = 4.0             # half width
+contact_angle_deg = 60.0
+```
+
+A single entry is changed with `--set defects.0.radius=15`, the whole list
+replaced with `--set 'defects=[{shape="stripe", radius=4.0}]'`. (Up to
+version 0.1 the disc was the table `[anomaly]`; such files are no longer
+read.)
 
 ```toml
 [solver]

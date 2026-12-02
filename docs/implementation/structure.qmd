@@ -31,7 +31,7 @@ The solver never imports the viewer.
 | `DropletRelaxer.obstacle` | Straight sphere path $\mathbf c(u)$, collision/adhesion penalty. |
 | `DropletRelaxer.quasistatic` | Event-driven sphere stepping: convergence test, step advance, adaptive rollback, ETA. |
 | `DropletRelaxer.wetting` | Wetted-set detection, contact loop, sphere wetting energy. |
-| `DropletRelaxer.anomaly` | Circular wettability anomaly (polygon flux and exact gradient). |
+| `DropletRelaxer.defects` | Chemical defects on the substrate: discs and stripes (polygon flux and exact gradient). |
 | `DropletRelaxer.roughness` | Random substrate roughness / chemical disorder. |
 | `DropletRelaxer.problem` | `DropletProblem`: setup of one mesh topology, energy and gradient with the force on the sphere (`evaluate`), constraints and mesh maintenance after a step (`post_step`). |
 | `DropletRelaxer.preconditioner` | Gradient to search direction: Sobolev $(I+\alpha L)^{-1}$ or none (`solver.preconditioner`). |

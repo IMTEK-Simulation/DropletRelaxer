@@ -196,7 +196,7 @@ def laplacian_fast(n_verts, edges):
 
 @lru_cache(maxsize=64)
 def _anomaly_profile(r, frac):
-    from .anomaly import _profile
+    from .defects import _profile
     return _profile(r, frac)
 
 

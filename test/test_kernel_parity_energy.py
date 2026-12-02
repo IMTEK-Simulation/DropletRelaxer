@@ -5,7 +5,7 @@ import pytest
 from scipy.sparse import csr_matrix
 
 from DropletRelaxer import _fast
-from DropletRelaxer.anomaly import disc_integral_and_grad
+from DropletRelaxer.defects import disc_integral_and_grad
 from DropletRelaxer.energy import (area_and_grad, build_laplacian, row_norm, substrate_penetration_energy_and_grad,
                                    substrate_wall_energy_and_grad, volume_and_grad)
 from DropletRelaxer.mesh import tangential_smooth_step

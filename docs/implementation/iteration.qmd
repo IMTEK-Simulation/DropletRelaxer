@@ -96,7 +96,7 @@ caching, and Python adapters. The kernel module loads on the
 first accelerated call; explicitly selecting native mode does not import Numba.
 Both backends use the same iteration and SciPy sparse solves.
 The compiled path fuses array passes and caches wetted-patch connectivity and
-anomaly quadrature setup. Both backends retain the original NumPy calculations
+disc-defect quadrature setup. Both backends retain the original NumPy calculations
 for gradient assembly, the convergence test and the wrapping check. Neither
 backend changes the energy model, convergence tolerance, or remeshing criteria.
 

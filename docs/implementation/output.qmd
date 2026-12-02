@@ -7,13 +7,13 @@ as field data, and everything needed to restart the run. The viewer plots only
 what is stored there, so a window on a finished run, on a run in progress
 (`droplet-view --follow`) and the live window show the same.
 
-**Window.** The surface is coloured by the unsigned curvature of @sec-mean-curvature; the ring is a cyan tube, the contact line on the sphere is lime. A wettability anomaly is drawn as a disc on the substrate
-(blue hydrophilic, violet hydrophobic). A three-line block at the lower left shows the centre of mass, its $xy$-offset to the sphere centre and the volume.
+**Window.** The surface is coloured by the unsigned curvature of @sec-mean-curvature; the ring is a cyan tube, the contact line on the sphere is lime. Chemical defects are drawn on the substrate
+as translucent discs and bands (blue: more hydrophilic than the wall, violet: more hydrophobic). A three-line block at the lower left shows the centre of mass, its $xy$-offset to the sphere centre and the volume.
 In the live window the mesh is redrawn for every recorded frame (every `output.every` iterations, default $200$, or every converged sphere step). Outlines are added with `render=False`, which halved the number of renders ($887\to419$; $120\to75$ s with software OpenGL).
 
 **Charts and progress.** Two charts, axis colours matching the axis tripod ($x$ tomato, $y$ green, $z$ blue), both over the tip $x$-coordinate (sphere centre $x$) with fixed limits from the planned path, one point per converged step:
 
-- *Left:* total surface free energy @eq-total-energy (plus the anomaly, roughness and sphere patch terms).
+- *Left:* total surface free energy @eq-total-energy (plus the defect, roughness and sphere patch terms).
 
 - *Right:* $F_x,F_y,F_z$ in the tripod colours (equilibrium values, no averaging).
 

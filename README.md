@@ -7,7 +7,7 @@ a flat substrate is relaxed to minimal surface free energy at fixed volume
 - a rigid sphere pressed into the droplet and moved along a path in
   quasi-static steps, with wetting of the sphere (capillary bridge) and the
   force of the liquid on the sphere,
-- a circular wettability anomaly or random roughness / chemical disorder on
+- chemical defects (discs, stripes) or random roughness / chemical disorder on
   the substrate,
 - adaptive remeshing (Rivara refinement, edge collapse) as the shape changes.
 
