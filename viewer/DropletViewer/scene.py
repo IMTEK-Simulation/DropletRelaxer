@@ -389,14 +389,26 @@ class ProgressBar:
             self.plotter.remove_actor(a, render=False)
 
 
-def make_obstacle_mesh(plotter, obstacle_cfg):
+def make_obstacle_mesh(plotter, obstacle_cfg, strip=None):
     """Adds the translucent sphere obstacle to the scene, built at the
     origin so it can be cheaply re-centered every frame by translating
     its points (see update_obstacle_mesh). Returns the PyVista mesh, or
-    None if there is no obstacle to show."""
+    None if there is no obstacle to show.
+
+    `strip` = (W, n_images) on the periodic strip: the obstacle is then a
+    cylinder along y, drawn closed over the cell and its periodic images
+    (y from -n_images W to (n_images + 1) W); only its x and z follow the
+    path (update_obstacle_mesh gets a centre with y = 0)."""
     if obstacle_cfg is None or not obstacle_cfg.enabled:
         return None
 
+    if strip is not None:
+        W, n_images = strip
+        cyl = pv.Cylinder(center=(0.0, 0.5 * W, 0.0), direction=(0.0, 1.0, 0.0), radius=obstacle_cfg.radius,
+                          height=(2 * n_images + 1) * W, resolution=48, capping=True)
+        plotter.add_mesh(cyl, color="steelblue", opacity=0.45, smooth_shading=True,
+                         specular=0.6, specular_power=20)
+        return cyl
     sphere = pv.Sphere(radius=obstacle_cfg.radius, center=(0.0, 0.0, 0.0),
                         theta_resolution=24, phi_resolution=24)
     plotter.add_mesh(sphere, color="steelblue", opacity=0.45, smooth_shading=True,
@@ -404,7 +416,7 @@ def make_obstacle_mesh(plotter, obstacle_cfg):
     return sphere
 
 
-def update_wetting_outline(plotter, current_actor, loop_points):
+def update_wetting_outline(plotter, current_actor, loop_points, segments=False):
     """Draws (or redraws) the dynamically-tracked three-phase contact
     line on the sphere (see wetting.py) as a closed bright polyline --
     the visual answer to "is there now a real contact line": whenever
@@ -418,13 +430,29 @@ def update_wetting_outline(plotter, current_actor, loop_points):
     can't just reassign points on an existing PolyData -- the previous
     frame's line actor is removed and a fresh one added. Returns the
     new actor (or None); callers should store it and pass it back in
-    as `current_actor` next time."""
+    as `current_actor` next time.
+
+    `segments` (cylinder on the periodic strip): `loop_points` are the end
+    points of the contact-line edges, pairwise (wetted_loop holds directed
+    edges there); edges along the seams (both ends on y = 0, or both on the
+    largest y) close the patch within the cell and are not drawn."""
     if current_actor is not None:
         plotter.remove_actor(current_actor, render=False)
     if loop_points is None or len(loop_points) < 3:
         return None
-    closed = np.vstack([loop_points, loop_points[:1]])
-    line_mesh = pv.lines_from_points(closed)
+    if segments:
+        pts = np.asarray(loop_points, dtype=float).reshape(-1, 2, 3)
+        y = pts[:, :, 1]
+        y_max = y.max()
+        keep = ~(((y[:, 0] == 0.0) & (y[:, 1] == 0.0)) | ((y[:, 0] == y_max) & (y[:, 1] == y_max)))
+        pts = pts[keep]
+        if not len(pts):
+            return None
+        line_mesh = pv.PolyData(pts.reshape(-1, 3), lines=np.column_stack(
+            [np.full(len(pts), 2), 2 * np.arange(len(pts)), 2 * np.arange(len(pts)) + 1]).ravel())
+    else:
+        closed = np.vstack([loop_points, loop_points[:1]])
+        line_mesh = pv.lines_from_points(closed)
     return plotter.add_mesh(line_mesh, color="lime", line_width=5,
                              render_lines_as_tubes=True, lighting=False, render=False)
 
@@ -503,14 +531,14 @@ class Scene:
         self.x_range, self.x_label = chart_axis(cfg, run.total_iters)
         (self.chart, self.line, self.marker,
          self.dchart, self.dline, self.dmarker) = make_energy_chart(plotter, self.x_range, self.x_label)
-        self.obstacle_mesh = make_obstacle_mesh(plotter, cfg.obstacle)
+        self.obstacle_mesh = make_obstacle_mesh(plotter, cfg.obstacle, self.strip)
         self.obstacle_base_points = (self.obstacle_mesh.points.copy()
                                      if self.obstacle_mesh is not None else None)
         if self.obstacle_mesh is not None:
             # the sphere mesh is built at the origin; put it at its start position right away
             # (frames -- and with them update_obstacle_mesh -- only come after the first equilibration)
             from DropletRelaxer.obstacle import sphere_center_at
-            update_obstacle_mesh(self.obstacle_mesh, sphere_center_at(cfg.obstacle, 0.0),
+            update_obstacle_mesh(self.obstacle_mesh, self._obstacle_pos(sphere_center_at(cfg.obstacle, 0.0)),
                                  self.obstacle_base_points)
         self.wetting_actor = None
         self.ring_actor = update_ring_outline(plotter, None, run.verts[run.boundary_idx], self.strip is not None)
@@ -567,10 +595,20 @@ class Scene:
         else:
             update_mesh(self.mesh, verts, tris, boundary_idx, curvature=curvature)
 
+    def _obstacle_pos(self, center):
+        """Where to put the obstacle mesh: the cylinder of the strip is built
+        over the cell already, so only its x and z follow the path."""
+        if center is None or self.strip is None:
+            return center
+        c = np.array(center, dtype=float)
+        c[1] = 0.0
+        return c
+
     def _set_lines(self, verts, boundary_idx, sphere_center, wetted_loop):
-        update_obstacle_mesh(self.obstacle_mesh, sphere_center, self.obstacle_base_points)
+        update_obstacle_mesh(self.obstacle_mesh, self._obstacle_pos(sphere_center), self.obstacle_base_points)
         loop_points = verts[wetted_loop] if wetted_loop is not None else None
-        self.wetting_actor = update_wetting_outline(self.plotter, self.wetting_actor, loop_points)
+        self.wetting_actor = update_wetting_outline(self.plotter, self.wetting_actor, loop_points,
+                                                    segments=self.strip is not None)
         self.ring_actor = update_ring_outline(self.plotter, self.ring_actor, verts[boundary_idx],
                                               self.strip is not None)
 

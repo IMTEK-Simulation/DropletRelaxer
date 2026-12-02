@@ -105,3 +105,27 @@ def test_strip_scene_shows_the_cell_and_its_periodic_images():
                           win.frames[-1].verts)
     assert sc.plotter.screenshot(return_img=True).std() > 0
     sc.plotter.close()
+
+
+def test_strip_scene_draws_the_cylinder_and_its_contact_lines():
+    from test_strip_cylinder import _strip_cfg
+
+    cfg = _strip_cfg(center_end=(2.0, 0.0, 40.0))
+    cfg.mesh.strip_n_across = 12
+    cfg.solver.n_iterations = 300
+    cfg.output.every = 100
+    win = LiveWindow(ViewerConfig(off_screen=True, strip_images=1))
+    Driver(cfg, sinks=[win]).run()
+    from DropletViewer.scene import Scene
+    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_images=1))
+    f = win.frames[-1]
+    sc.show_frame(f)
+    b = sc.obstacle_mesh.bounds                                     # a cylinder over cell and images
+    assert b[2] == pytest.approx(-100.0) and b[3] == pytest.approx(200.0)
+    assert (b[0] + b[1]) / 2 == pytest.approx(f.sphere_center[0], abs=1e-6)
+    lines = sc.wetting_actor.GetMapper().GetInput()
+    n_seam = np.sum(np.all(f.verts[f.wetted_loop.reshape(-1, 2), 1] == 0.0, axis=1)
+                    | np.all(f.verts[f.wetted_loop.reshape(-1, 2), 1] == 100.0, axis=1))
+    assert lines.GetNumberOfLines() == len(f.wetted_loop) // 2 - n_seam > 0
+    assert sc.plotter.screenshot(return_img=True).std() > 0
+    sc.plotter.close()

@@ -49,4 +49,10 @@ bit-identically.
   seam vertex pairs as DOF map, z-flux volume, volume penalty per cell
   length). Run file, restart and viewer work as for the droplet; the viewer
   draws periodic images (`viewer.strip_images`). Not yet combinable with
-  remeshing, the obstacle, the anomaly or roughness. `examples/strip.toml`.
+  remeshing, the anomaly or roughness. `examples/strip.toml`.
+- On the strip the obstacle is a cylinder along y spanning the cell, moved
+  along the obstacle path (linear or quasi-static): collision, wetting with
+  an exact Young term on the cylinder (analytic gradient), force on the
+  cylinder. Contact-line vertices on the strip are kept evenly spaced by a
+  weak spring along y; smoothing works across the seam.
+  `examples/strip_cylinder.toml`.

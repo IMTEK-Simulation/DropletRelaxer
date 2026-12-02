@@ -20,7 +20,7 @@ contact_angle_deg = 60.0
 n_iterations = 6000
 
 [obstacle]
-enabled = false            # not yet available for the strip
+enabled = false            # no cylinder here (see strip_cylinder.toml)
 
 [roughness]
 enabled = false            # not yet available for the strip

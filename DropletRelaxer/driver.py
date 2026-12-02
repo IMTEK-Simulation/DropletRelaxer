@@ -320,7 +320,8 @@ class Driver:
         if use_quasi:
             c0, c1 = cfg.obstacle.center_start, cfg.obstacle.center_end
             n_steps = int(math.ceil(quasi.length / quasi.delta_max - 1e-9)) if quasi.length > 0 else 0
-            self._log(f"Quasi-static sphere motion: path {tuple(c0)} -> {tuple(c1)} (length {quasi.length:g}), "
+            body = "sphere" if cfg.mesh.geometry != "strip" else "cylinder (axis along y)"
+            self._log(f"Quasi-static {body} motion: path {tuple(c0)} -> {tuple(c1)} (length {quasi.length:g}), "
                       f"step {cfg.quasi.step:g}{' (adaptive)' if cfg.quasi.adaptive else ''}, "
                       f"{n_steps + 1} equilibrium frames; a frame is recorded when the liquid has relaxed "
                       f"(tolerances: energy {cfg.quasi.tol_energy:g}, force {cfg.quasi.tol_force:g}, "
@@ -574,7 +575,7 @@ class Driver:
                                                    "stop or divergence)")
                       + ".")
             if self._table:
-                self._log(format_frame_table(self._table))
+                self._log(format_frame_table(self._table, "cylinder" if cfg.mesh.geometry == "strip" else "sphere"))
 
         rf = self._contact_size(verts_final, boundary_last)
         self._log(f"End:    {i} iterations in {elapsed:.2f}s"

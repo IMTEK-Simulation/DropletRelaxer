@@ -12,6 +12,8 @@ silently go stale when code moves.
 | @eq-zflux-volume | `DropletRelaxer.energy.volume_zflux_and_grad` | Volume of a periodic cell (strip) |
 | @eq-seam-pair | `DropletRelaxer.strip.Periodicity` | Seam pairs, DOF map of the strip |
 | @eq-ridge-arc | `DropletRelaxer.strip.make_strip_start_mesh` | Strip start ridge (equilibrium: circular arc) |
+| @eq-cylinder-wetting | `DropletRelaxer.wetting.cylinder_wetted_area_and_grad`, `DropletRelaxer.wetting.cylinder_wetting_energy_and_grad` | Young term on the cylinder (strip) |
+| @sec-strip-cylinder | `DropletRelaxer.obstacle.cylinder_contact_energy_and_grad`, `DropletRelaxer.wetting.compute_wetted_set_cylinder` | Cylinder contact and wetted set (strip) |
 | @eq-curvature-from-gradient | `DropletRelaxer.energy.mean_curvature` | Curvature (colouring, `mean_curvature` in the run file) |
 | @eq-penalty, @eq-penalty-grad | `DropletRelaxer.problem.DropletProblem.evaluate` | Penalty gradient |
 | @sec-meshes | `DropletRelaxer.mesh.build_dof_mask` | Contact-line DOFs |

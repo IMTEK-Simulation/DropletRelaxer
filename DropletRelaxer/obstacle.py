@@ -82,3 +82,36 @@ def sphere_contact_energy_and_grad(verts, center, radius, stiffness, adhesion, c
     E_adh = adhesion * np.sum(gap[contact] ** 2)
 
     return E_pen + E_adh, grad
+
+
+# -- cylinder (periodic strip) ---------------------------------------------------
+#
+# On the periodic strip (MeshConfig.geometry = "strip") the obstacle is a
+# cylinder whose axis runs along y through the cell, at the (x, z) of the
+# obstacle centre; it spans the whole cell, so its ends never touch the liquid.
+# Every distance to it is measured in the x-z plane: the offset of a vertex is
+# v - c with the y-component dropped.
+
+def cylinder_offset(verts, center):
+    """v - c in the x-z plane (y-component 0): the offset of each vertex from
+    the cylinder axis."""
+    d = np.asarray(verts, dtype=float) - np.asarray(center, dtype=float)
+    d[..., 1] = 0.0
+    return d
+
+
+def cylinder_contact_energy_and_grad(verts, center, radius, stiffness, adhesion, capture_radius):
+    """The penalty of sphere_contact_energy_and_grad against the cylinder:
+    gap = (distance from the axis) - radius; push-out below 0, pull-in up to
+    capture_radius. The gradient has no y-component."""
+    d = cylinder_offset(verts, center)
+    dist = np.linalg.norm(d, axis=1)
+    n_hat = d / np.maximum(dist, 1e-12)[:, None]
+    gap = dist - radius
+    grad = np.zeros_like(verts)
+    penetrating = gap < 0
+    grad[penetrating] += (2.0 * stiffness * gap[penetrating])[:, None] * n_hat[penetrating]
+    contact = (~penetrating) & (gap < capture_radius)
+    grad[contact] += (2.0 * adhesion * gap[contact])[:, None] * n_hat[contact]
+    E = stiffness * np.sum(gap[penetrating] ** 2) + adhesion * np.sum(gap[contact] ** 2)
+    return E, grad

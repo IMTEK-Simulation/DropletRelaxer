@@ -1,0 +1,36 @@
+# Periodic strip ("2D") with a cylinder: a cylinder along y, spanning the
+# cell, dips into a liquid ridge, which wets it (60 deg), and drags it
+# sideways in quasi-static steps: at every position the liquid relaxes
+# completely before the cylinder moves on (a frame per step). On this
+# homogeneous substrate the ridge follows the cylinder as a whole, with
+# no lateral force (Fx ~ 0); the vertical force Fz < 0 is the capillary
+# pull of the liquid into the ridge.
+#
+#     droplet-view live examples/strip_cylinder.toml
+#     droplet-relax run examples/strip_cylinder.toml -o cyl.vtkhdf && droplet-view cyl.vtkhdf
+
+[mesh]
+geometry = "strip"
+strip_width = 100.0        # cell width = cylinder length shown per cell
+target_volume = 130000.0   # liquid per cell: ridge half width ~29 at 90 deg
+remesh_enabled = false     # not yet available for the strip
+
+[solver]
+contact_angle_deg = 90.0   # on the substrate
+n_iterations = 150000      # upper limit; the run ends at the path end
+
+[obstacle]
+radius = 20.0
+center_start = [0.0, 0.0, 40.0]    # x and z of the axis (y does not matter); bottom at z = 20
+center_end = [30.0, 0.0, 40.0]
+wetting_contact_angle_deg = 60.0
+
+[quasi]
+step = 3.0
+
+[roughness]
+enabled = false            # not yet available for the strip
+
+[viewer]
+curvature_clim = [0.0, 1.0]
+strip_images = 1
