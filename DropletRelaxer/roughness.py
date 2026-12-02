@@ -55,12 +55,20 @@ _GAUSS_W = 0.5 * _GAUSS_W
 class RoughnessField:
     """delta_kappa(x, y) on a grid + contact-line energy/gradient."""
 
-    def __init__(self, cfg, kappa0, q_L, q_c, L, N, h, dkappa, kappa_eff, info):
+    def __init__(self, cfg, kappa0, q_L, q_c, L, N, h, dkappa, kappa_eff, info, period_y=None, Ny=None):
+        """Square box L x L (N x N cells) centred on the origin; or, with
+        `period_y` (the periodic strip), a box L wide in x and period_y in y
+        from y = 0 (Ny cells of the same size), periodic in y."""
         self.cfg = cfg
         self.kappa0 = kappa0
         self.q_L, self.q_c, self.L, self.N = q_L, q_c, L, N
         self.dx = L / N
         self.x0 = -0.5 * L
+        self.period_y = period_y
+        if period_y is None:
+            self.Ly, self.Ny, self.y0 = L, N, self.x0
+        else:
+            self.Ly, self.Ny, self.y0 = period_y, Ny, 0.0
         self.h = h                      # height field (topography) or delta_kappa (chemical)
         self.kappa_eff = kappa_eff      # (N, N), for plotting
         self.info = info
@@ -75,14 +83,14 @@ class RoughnessField:
     # ------------------------------------------------------------------ eval
     def _locate(self, x, y):
         u = (x - self.x0) / self.dx
-        v = (y - self.x0) / self.dx
-        outside = (u < 0) | (u > self.N) | (v < 0) | (v > self.N)
+        v = (y - self.y0) / self.dx
+        outside = (u < 0) | (u > self.N) | (v < 0) | (v > self.Ny)
         if outside.any() and not self._warned_outside:
             warnings.warn("roughness: contact line left the field box "
-                          f"[-{self.L/2:g}, {self.L/2:g}]^2 -- increase RoughnessConfig.box_size")
+                          f"[-{self.L/2:g}, {self.L/2:g}] in x -- increase RoughnessConfig.box_size")
             self._warned_outside = True
         u = np.clip(u, 0.0, self.N - 1e-9)
-        v = np.clip(v, 0.0, self.N - 1e-9)
+        v = np.clip(v, 0.0, self.Ny - 1e-9)
         i = np.floor(u).astype(int)
         j = np.floor(v).astype(int)
         return i, j, u - i, v - j
@@ -117,7 +125,7 @@ class RoughnessField:
         e = np.roll(P, -1, axis=0) - P
         n = len(P)
         ua, ub = (a[:, 0] - self.x0) / self.dx, (a[:, 0] + e[:, 0] - self.x0) / self.dx
-        va, vb = (a[:, 1] - self.x0) / self.dx, (a[:, 1] + e[:, 1] - self.x0) / self.dx
+        va, vb = (a[:, 1] - self.y0) / self.dx, (a[:, 1] + e[:, 1] - self.y0) / self.dx
 
         def crossings(c0, c1):
             lo, hi = np.minimum(c0, c1), np.maximum(c0, c1)
@@ -148,8 +156,10 @@ class RoughnessField:
                 np.ascontiguousarray(verts, dtype=np.float64),
                 np.ascontiguousarray(loop, dtype=np.int64),
                 float(self.x0),
+                float(self.y0),
                 float(self.dx),
                 int(self.N),
+                int(self.Ny),
                 self._d,
                 self._F,
                 _GAUSS_X,
@@ -157,7 +167,7 @@ class RoughnessField:
             )
             if outside and not self._warned_outside:
                 warnings.warn("roughness: contact line left the field box "
-                              f"[-{self.L/2:g}, {self.L/2:g}]^2 -- increase RoughnessConfig.box_size")
+                              f"[-{self.L/2:g}, {self.L/2:g}] in x -- increase RoughnessConfig.box_size")
                 self._warned_outside = True
             return float(I), grad
         loop = np.asarray(loop)
@@ -186,10 +196,14 @@ class RoughnessField:
         return -gamma_lv * I, -gamma_lv * gI
 
     # ------------------------------------------------------------------ helpers
-    def check_resolution(self, verts, loop):
-        """Message on the contact-line resolution (warns if lambda_c < 2 l)."""
+    def check_resolution(self, verts, loop, skip_longest=0):
+        """Message on the contact-line resolution (warns if lambda_c < 2 l).
+        `skip_longest`: leave out that many longest edges (the seam segments
+        that close the ring of the periodic strip)."""
         P = verts[np.asarray(loop), :2]
         l = np.linalg.norm(np.roll(P, -1, axis=0) - P, axis=1)
+        if skip_longest:
+            l = np.sort(l)[:-skip_longest]
         lam_c = 2 * math.pi / self.q_c
         msg = (f"contact-line edge length: mean {l.mean():.4g}, max {l.max():.4g}; "
                f"lambda_c = {lam_c:.4g} = {lam_c / l.max():.2f} x l_max")
@@ -201,7 +215,9 @@ class RoughnessField:
         i = self.info
         lines = [
             f"mode            : {self.cfg.mode}",
-            f"box L / grid    : {self.L:g} / {self.N}^2  (dx = {self.dx:.4g})",
+            (f"box L / grid    : {self.L:g} / {self.N}^2  (dx = {self.dx:.4g})" if self.period_y is None else
+             f"box / grid      : {self.L:g} x {self.Ly:g} (periodic in y) / {self.N} x {self.Ny}  "
+             f"(dx = {self.dx:.4g})"),
             f"q_L, q_c        : {self.q_L:.4g}, {self.q_c:.4g}   (lambda_c = {2*math.pi/self.q_c:.4g})",
             f"sample rms      : {i['rms_primary']:.4g}",
         ]
@@ -217,21 +233,25 @@ class RoughnessField:
         return "\n".join(lines)
 
 
-def _count_modes(N, dx, q_lo, q_hi):
+def _count_modes(N, dx, q_lo, q_hi, Ny=None):
     q = 2 * np.pi * np.fft.fftfreq(N, d=dx)
-    QX, QY = np.meshgrid(q, q)
+    qy = q if Ny is None else 2 * np.pi * np.fft.fftfreq(Ny, d=dx)
+    QX, QY = np.meshgrid(q, qy)
     Q = np.hypot(QX, QY)
     m = (Q >= q_lo) & (Q <= q_hi)
     return m.sum(), (Q[m] ** 2).sum()
 
 
-def make_roughness_field(cfg, edge_length: float, kappa0: float) -> RoughnessField:
+def make_roughness_field(cfg, edge_length: float, kappa0: float, period_y=None) -> RoughnessField:
     """Build the field.
 
     cfg         : config.RoughnessConfig (all settings live in config.py)
 
     edge_length : typical contact-line edge length (physical units) -> sets q_c
     kappa0      : cos(theta_Y) of the homogeneous wall (SolverConfig.contact_angle_deg)
+    period_y    : periodic strip: the cell width W. The field then covers
+                  0 <= y <= W and is periodic in y with period W (its FFT
+                  grid has W as its y-length), box_size wide in x.
     """
     L = float(cfg.box_size)
     q_L = 2.0 * math.pi / L
@@ -240,24 +260,33 @@ def make_roughness_field(cfg, edge_length: float, kappa0: float) -> RoughnessFie
         raise ValueError(f"cutoff q_c={q_c:.4g} too close to q_L={q_L:.4g}: increase box_size "
                          "or decrease the edge length")
     dx_target = (2.0 * math.pi / q_c) / cfg.points_per_wavelength
-    N = 2 ** int(math.ceil(math.log2(L / dx_target)))
-    if N > cfg.max_grid:
-        warnings.warn(f"roughness grid {N}^2 capped to {cfg.max_grid}^2 (fewer points per wavelength)")
-        N = cfg.max_grid
-    dx = L / N
+    Ny = None
+    if period_y is None:
+        N = 2 ** int(math.ceil(math.log2(L / dx_target)))
+        if N > cfg.max_grid:
+            warnings.warn(f"roughness grid {N}^2 capped to {cfg.max_grid}^2 (fewer points per wavelength)")
+            N = cfg.max_grid
+        dx = L / N
+    else:
+        # square cells; the y-length is exactly the period
+        Ny = min(2 ** int(math.ceil(math.log2(period_y / dx_target))), cfg.max_grid)
+        dx = period_y / Ny
+        N = min(2 ** int(math.ceil(math.log2(L / dx))), cfg.max_grid)
+        L = N * dx
+    shape = (N, N) if Ny is None else (Ny, N)                 # [y, x]
 
     rng = np.random.default_rng(cfg.seed)
-    noise = rng.standard_normal((N, N))                       # [y, x]
+    noise = rng.standard_normal(shape)
     Fh = np.fft.rfft2(noise)
     QX = 2 * np.pi * np.fft.rfftfreq(N, d=dx)[None, :]
-    QY = 2 * np.pi * np.fft.fftfreq(N, d=dx)[:, None]
+    QY = 2 * np.pi * np.fft.fftfreq(shape[0], d=dx)[:, None]
     Q = np.hypot(QX, QY)
     mask = (Q >= 0.999 * q_L) & (Q <= q_c)                    # plateau, hard cutoff, no q = 0
     Fh = Fh * mask
-    f = np.fft.irfft2(Fh, s=(N, N))
-    gx = np.fft.irfft2(1j * QX * Fh, s=(N, N))
-    gy = np.fft.irfft2(1j * QY * Fh, s=(N, N))
-    n_modes, sum_q2 = _count_modes(N, dx, 0.999 * q_L, q_c)
+    f = np.fft.irfft2(Fh, s=shape)
+    gx = np.fft.irfft2(1j * QX * Fh, s=shape)
+    gy = np.fft.irfft2(1j * QY * Fh, s=shape)
+    n_modes, sum_q2 = _count_modes(N, dx, 0.999 * q_L, q_c, Ny)
 
     info = {}
     if cfg.mode == "topography":
@@ -266,7 +295,7 @@ def make_roughness_field(cfg, edge_length: float, kappa0: float) -> RoughnessFie
         else:
             slope_t = cfg.rms_slope
         s_samp = math.sqrt(np.mean(gx ** 2 + gy ** 2))
-        s_exp = math.sqrt(sum_q2 / N ** 2)
+        s_exp = math.sqrt(sum_q2 / N ** 2) if Ny is None else math.sqrt(sum_q2 / (N * Ny))
         scale = slope_t / (s_samp if cfg.normalize_sample else s_exp)
         h, gx, gy = f * scale, gx * scale, gy * scale
         r = np.sqrt(1.0 + gx ** 2 + gy ** 2)
@@ -282,7 +311,7 @@ def make_roughness_field(cfg, edge_length: float, kappa0: float) -> RoughnessFie
         primary = h
     elif cfg.mode == "chemical":
         s_samp = float(f.std())
-        s_exp = math.sqrt(n_modes) / N
+        s_exp = math.sqrt(n_modes) / N if Ny is None else math.sqrt(n_modes / (N * Ny))
         scale = cfg.rms_kappa / (s_samp if cfg.normalize_sample else s_exp)
         primary = f * scale
         raw = kappa0 + primary
@@ -292,4 +321,4 @@ def make_roughness_field(cfg, edge_length: float, kappa0: float) -> RoughnessFie
         raise ValueError("RoughnessConfig.mode must be 'topography' or 'chemical'")
 
     dkappa = kappa_eff - kappa0
-    return RoughnessField(cfg, kappa0, q_L, q_c, L, N, primary, dkappa, kappa_eff, info)
+    return RoughnessField(cfg, kappa0, q_L, q_c, L, N, primary, dkappa, kappa_eff, info, period_y=period_y, Ny=Ny)

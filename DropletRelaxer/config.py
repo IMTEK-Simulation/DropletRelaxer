@@ -37,10 +37,11 @@ class MeshConfig:
     start ridge has half width `radius` and height `start_height` before
     the rescaling to `target_volume` (the volume of ONE cell); it is always
     open (no base mesh, base_mesh_enabled is ignored). The obstacle is then
-    a cylinder along y spanning the cell (see ObstacleConfig). Not yet
-    available with the strip: remeshing and roughness -- switch them off
-    (mesh.remesh_enabled, roughness.enabled = false). Defects must be
-    stripes along y (DefectConfig)."""
+    a cylinder along y spanning the cell (see ObstacleConfig), and the
+    roughness field is periodic in y with the cell (RoughnessConfig.box_size
+    is then its extent in x). Not yet available with the strip: remeshing --
+    switch it off (mesh.remesh_enabled = false). Defects must be stripes
+    along y (DefectConfig)."""
 
     strip_width: float = 100.0
     """geometry = "strip": period W of the cell in y, in the final length
@@ -538,7 +539,9 @@ class RoughnessConfig:
     # --- spectrum / geometry ----------------------------------------------
     box_size: float = 400.0
     """Side L of the field box, centred on the origin (periodic when generated).
-    The contact line must stay inside [-L/2, L/2]^2 (warning otherwise)."""
+    The contact line must stay inside [-L/2, L/2]^2 (warning otherwise). On
+    the periodic strip L is the extent in x only (rounded up to whole grid
+    cells); in y the field spans the cell and is periodic with it."""
     q_cutoff: Optional[float] = None
     """Explicit upper wavenumber q_c; None -> from the initial contact-line edge
     length l: q_c = 2 pi / (wavelengths_per_edge * l)."""
@@ -794,7 +797,7 @@ CHOICES = {
 DEFECT_SHAPES = ("disc", "stripe")
 
 # Features that cannot (yet) be combined with the periodic strip.
-STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"), ("roughness", "enabled"))
+STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"),)
 
 
 def check_choices(cfg):

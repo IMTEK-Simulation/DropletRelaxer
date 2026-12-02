@@ -68,3 +68,5 @@ bit-identically.
   `examples/strip_defect.toml`: a cylinder drags a ridge across a
   hydrophobic stripe (stick, slide at the pinning force
   gamma_lv (cos theta_0 - cos theta_d) W, slip).
+- Roughness on the periodic strip: the random field is generated periodic
+  in y with the cell width (`box_size` is then its extent in x).

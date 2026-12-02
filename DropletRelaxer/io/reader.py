@@ -112,7 +112,8 @@ class RunFile:
                 import math
 
                 from ..roughness import make_roughness_field
-                rf = make_roughness_field(eff.roughness, edge, math.cos(math.radians(eff.solver.contact_angle_deg)))
+                rf = make_roughness_field(eff.roughness, edge, math.cos(math.radians(eff.solver.contact_angle_deg)),
+                                          period_y=eff.mesh.strip_width if eff.mesh.geometry == "strip" else None)
             self._run_info = RunInfo(
                 config=eff, mesh_scale=mesh_scale, V0=float(a["V0"]), A0=float(a["A0"]),
                 verts=readonly(s["verts"][:]), tris=readonly(s["tris"][:]), boundary_idx=readonly(s["boundary_idx"][:]),

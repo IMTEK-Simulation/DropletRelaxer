@@ -300,19 +300,27 @@ def make_defects(plotter, defects, wall_angle_deg, size, strip=None):
             plotter.add_mesh(pv.lines_from_points(line), color=color, line_width=2, lighting=False)
 
 
-def make_roughness_surface(plotter, field, size, opacity=0.75, cmap="coolwarm", resolution=240):
+def make_roughness_surface(plotter, field, size, opacity=0.75, cmap="coolwarm", resolution=240, strip=None):
     """Colours the substrate by the random wall of roughness.py: the local
     contact angle theta_eff = arccos(kappa_eff(x, y)) in degrees, kappa_eff =
     kappa_Y + delta_kappa (the field the contact line actually feels, incl.
     clipping to [-1, 1]). A plane just above z = 0 (below the anomaly disc),
     side `size` (limited to the field box), with a VERTICAL colorbar on the
-    LEFT edge of the window. Returns the plane mesh."""
+    LEFT edge of the window. Returns the plane mesh. `strip` = (W, n_images)
+    on the periodic strip: the plane covers the cell and its periodic images
+    in y (the field repeats with the cell)."""
     half = 0.5 * min(float(size), field.L) * 0.999
-    plane = pv.Plane(center=(0.0, 0.0, 1.5e-3 * size), direction=(0.0, 0.0, 1.0),
-                     i_size=2 * half, j_size=2 * half,
-                     i_resolution=resolution, j_resolution=resolution)
+    cy, len_y, res_y = 0.0, 2 * half, resolution
+    if strip is not None:
+        W, n_images = strip
+        cy, len_y = 0.5 * W, (2 * n_images + 1) * W
+        res_y = max(1, int(round(resolution * len_y / (2 * half))))
+    plane = pv.Plane(center=(0.0, cy, 1.5e-3 * size), direction=(0.0, 0.0, 1.0),
+                     i_size=2 * half, j_size=len_y,
+                     i_resolution=resolution, j_resolution=res_y)
     p = plane.points
-    kap = np.clip(field.kappa0 + field.delta_kappa(p[:, 0], p[:, 1]), -1.0, 1.0)
+    y = p[:, 1] if strip is None else np.mod(p[:, 1], strip[0])
+    kap = np.clip(field.kappa0 + field.delta_kappa(p[:, 0], y), -1.0, 1.0)
     theta = np.degrees(np.arccos(kap))
     plane.point_data["theta_eff"] = theta
     th0 = math.degrees(math.acos(np.clip(field.kappa0, -1.0, 1.0)))
@@ -542,7 +550,7 @@ class Scene:
                                     center_y=0.5 * W, length_y=(2 * n_images + 1) * W)
         if run.roughness_field is not None and vcfg.show_roughness:
             make_roughness_surface(plotter, run.roughness_field, vcfg.substrate_size,
-                                   vcfg.roughness_opacity, vcfg.roughness_colormap)
+                                   vcfg.roughness_opacity, vcfg.roughness_colormap, strip=self.strip)
         if cfg.defects:
             make_defects(plotter, cfg.defects, cfg.solver.contact_angle_deg, vcfg.substrate_size, self.strip)
         self.x_range, self.x_label = chart_axis(cfg, run.total_iters)

@@ -155,3 +155,31 @@ def test_solver_uses_roughness_term():
     v0, v1 = last0[1], last1[1]
     assert np.all(np.isfinite(v1))
     assert np.abs(v1[b, :2] - v0[b, :2]).max() > 1e-3        # the contact line feels the disorder
+
+
+def test_roughness_on_the_strip_is_periodic_in_y(backend):
+    # On the periodic strip the field spans one cell in y and repeats with it;
+    # its contact-line integral over the ring (incl. the seam segments) is
+    # exact and the gradient matches finite differences.
+    from DropletRelaxer.config import Config
+    from DropletRelaxer.roughness import make_roughness_field
+    from DropletRelaxer.strip import make_strip_start_mesh
+    from numhelpers import fd_gradient, rel_err
+    from test_strip import strip_cfg
+
+    rc = Config().roughness
+    rc.box_size = 200.0
+    f = make_roughness_field(rc, 4.0, 0.0, period_y=100.0)
+    assert f.Ly == 100.0 and f.y0 == 0.0 and f.Ny * f.dx == 100.0 and f.L >= 200.0
+    assert np.array_equal(f._d[0], f._d[-1])                  # the row at y = W is the row at y = 0
+    x = np.linspace(-90, 90, 37)
+    assert np.allclose(f.delta_kappa(x, np.zeros_like(x)), f.delta_kappa(x, np.full_like(x, 100.0)), atol=1e-8)
+    v, t, b, p = make_strip_start_mesh(strip_cfg().mesh)
+    I, g = f.wetted_integral_and_grad(v, b)
+
+    def I_of(xx):
+        return f.wetted_integral_and_grad(xx.reshape(v.shape), b)[0]
+    line = np.isin(np.arange(len(v)), b) & ~np.isin(np.arange(len(v)), np.r_[p.masters, p.slaves])
+    idx = np.flatnonzero(np.column_stack([line, line, np.zeros(len(v), bool)]).ravel())[::3]
+    fd = fd_gradient(I_of, v, h=1e-6, idx=idx).ravel()[idx]
+    assert rel_err(g.ravel()[idx], fd) < 1e-6

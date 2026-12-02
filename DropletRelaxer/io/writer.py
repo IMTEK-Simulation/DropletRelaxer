@@ -150,8 +150,10 @@ class H5Writer(NullSink):
             k = sub.create_dataset("roughness_kappa_eff", data=np.asarray(rf.kappa_eff)[::stride, ::stride],
                                    **_COMPRESSION)
             k.attrs["x0"], k.attrs["dx"] = float(rf.x0), float(rf.dx * stride)
+            k.attrs["y0"] = float(rf.y0)
             k.attrs["description"] = ("effective cos(contact angle) kappa_eff(x, y) on the grid "
-                                      "x = x0 + i*dx, y = x0 + j*dx (array index [i, j])")
+                                      "x = x0 + i*dx, y = y0 + j*dx (array index [j, i]); on the periodic "
+                                      "strip the grid spans one period in y")
         ck = d.create_group("checkpoint")
         ck.attrs["current"] = np.int64(-1)
         for slot in ("slot0", "slot1"):

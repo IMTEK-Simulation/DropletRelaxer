@@ -300,13 +300,18 @@ class Driver:
                              "resolves it only coarsely." if _w < _edge else ""))
         if cfg.roughness.enabled:
             _ring = verts[boundary_idx, :2]
-            _edge = float(np.linalg.norm(np.roll(_ring, -1, axis=0) - _ring, axis=1).mean())
+            _lens = np.linalg.norm(np.roll(_ring, -1, axis=0) - _ring, axis=1)
+            if periodic is not None:
+                _lens = np.sort(_lens)[:-2]          # without the two seam segments of the strip's ring
+            _edge = float(_lens.mean())
             self.roughness_edge = _edge
             self.roughness_field = make_roughness_field(
-                cfg.roughness, _edge, math.cos(math.radians(cfg.solver.contact_angle_deg)))
+                cfg.roughness, _edge, math.cos(math.radians(cfg.solver.contact_angle_deg)),
+                period_y=None if periodic is None else periodic.width)
             self._log("Substrate roughness:")
             self._log("  " + self.roughness_field.describe().replace("\n", "\n  "))
-            self._log("  " + self.roughness_field.check_resolution(verts, boundary_idx))
+            self._log("  " + self.roughness_field.check_resolution(verts, boundary_idx,
+                                                                   skip_longest=0 if periodic is None else 2))
         # Reference edge-length scale for the remesh triggers (see
         # MeshConfig.remesh_trigger_ratio / remesh_min_edge_ratio) --
         # computed once, from the ORIGINAL mesh, so it doesn't shift as the

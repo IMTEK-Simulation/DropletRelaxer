@@ -225,9 +225,17 @@ $$ {#eq-stripe-pinning}
 here $0.88\cdot0.5\cdot100 = 44.0$; measured $44.05$. (Without contact-angle
 hysteresis this energy step is the only source of pinning; see @sec-anomaly-theory.)
 
+## Roughness on the strip
+
+The random roughness field (`[roughness]`) is generated on an FFT grid
+whose $y$-length is exactly the cell width $W$ (square cells, `box_size` is
+its extent in $x$), so it is periodic with the cell and the contact lines
+vary along $y$. Its contact-line flux uses $\oint F\,\mathrm{d}y$, to which
+the seam segments of the ring contribute nothing.
+
 **Not yet available with the strip** (refused when the scenario is loaded):
-remeshing and roughness. A restart takes the seam pairs from the start
-mesh, which is possible because the strip is not remeshed.
+remeshing. A restart takes the seam pairs from the start mesh, which is
+possible because the strip is not remeshed.
 
 ## Display
 
