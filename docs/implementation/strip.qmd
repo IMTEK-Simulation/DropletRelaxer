@@ -209,6 +209,22 @@ completely; then the contact line sits just beyond the stripe's outer edge,
 the cross section is again the $90^\circ$ arc, and the defect term equals
 $-\gamma_{lv}\cos 30^\circ\,W\,2r$ to $2\cdot10^{-7}$.
 
+**Pinning at a stripe.** `examples/strip_defect.toml` drags a ridge with the
+cylinder across a hydrophobic stripe ($120^\circ$ on a $90^\circ$ wall, half
+width $6$, $W=100$) in quasi-static steps. The leading contact line first
+sticks at the stripe's edge while the cylinder moves on: the ridge is
+stretched and the drag force grows linearly. Then the line slides over the
+stripe at a constant force, and finally the ridge slips over the stripe and
+straddles it, force-free again (the energy is then higher by the covered
+stripe, $\gamma_{lv}\,\Delta\kappa\,W\,2r = 528$; measured $522$). The sliding
+force is the pinning force of a straight contact line of length $W$ on a
+wettability step,
+$$
+F_x = -\gamma_{lv}\,(\cos\theta_0-\cos\theta_d)\,W,
+$$ {#eq-stripe-pinning}
+here $0.88\cdot0.5\cdot100 = 44.0$; measured $44.05$. (Without contact-angle
+hysteresis this energy step is the only source of pinning; see @sec-anomaly-theory.)
+
 **Not yet available with the strip** (refused when the scenario is loaded):
 remeshing and roughness. A restart takes the seam pairs from the start
 mesh, which is possible because the strip is not remeshed.

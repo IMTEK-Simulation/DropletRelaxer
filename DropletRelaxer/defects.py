@@ -138,7 +138,12 @@ def stripe_integral_and_grad(verts, ring, point_xy, angle_deg, r, frac, n_gauss=
     m = np.array([-np.sin(phi), np.cos(phi)])          # unit normal of the centre line
     _, h, _ = _profile(r, frac)
     if n_gauss is None:
-        n_gauss = int(np.clip(16 * np.ceil(L.max() / (h / 1.5) / 16.0), 16, 96))
+        # Edges whose normal is perpendicular to m carry no flux (P . n = 0);
+        # on the periodic strip these are the long seam segments of the ring,
+        # which must not set the number of nodes for all edges.
+        crossing = np.abs(nrm @ m) > 1e-9
+        L_res = L[crossing].max() if crossing.any() else L.max()
+        n_gauss = int(np.clip(16 * np.ceil(L_res / (h / 1.5) / 16.0), 16, 96))
     xg, wg = np.polynomial.legendre.leggauss(n_gauss)
     tg, wg = 0.5 * (xg + 1.0), 0.5 * wg
     p = a[:, None, :] + tg[None, :, None] * d[:, None, :]          # (E, G, 2)

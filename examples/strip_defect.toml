@@ -1,0 +1,47 @@
+# Periodic strip ("2D") with a cylinder and a chemical defect: a cylinder
+# drags a liquid ridge sideways across a hydrophobic stripe along y (e.g. a
+# missing row of particles, 120 deg on a 90 deg wall). The leading contact
+# line first STICKS at the stripe's edge while the ridge is stretched and the
+# drag force Fx grows; then it SLIDES over the stripe at the constant force
+#     Fx = -gamma_lv (cos 90 - cos 120) W = -0.88 * 0.5 * 100 = -44,
+# and finally the ridge SLIPS over the stripe and straddles it, force-free
+# again, until the trailing line reaches the stripe.
+#
+# While the line sticks and slides some steps reach quasi.max_iter_per_step
+# (marked "not converged"); their force is on the plateau nevertheless.
+# Without remeshing the stretched liquid distorts the mesh visibly.
+#
+#     droplet-view live examples/strip_defect.toml        (about 8 minutes)
+
+[mesh]
+geometry = "strip"
+strip_width = 100.0
+target_volume = 130000.0
+remesh_enabled = false     # not yet available for the strip
+
+[solver]
+contact_angle_deg = 90.0
+n_iterations = 400000      # upper limit; the run ends at the path end
+
+[obstacle]
+radius = 20.0
+center_start = [10.0, 0.0, 40.0]
+center_end = [74.0, 0.0, 40.0]
+wetting_contact_angle_deg = 60.0
+
+[quasi]
+step = 4.0
+
+[roughness]
+enabled = false            # not yet available for the strip
+
+[[defects]]
+shape = "stripe"
+center_xy = [45.0, 0.0]    # a point on the centre line
+angle_deg = 90.0           # along y (the only direction allowed on the strip)
+radius = 6.0               # half width: the stripe covers 39 < x < 51
+contact_angle_deg = 120.0
+
+[viewer]
+curvature_clim = [0.0, 1.0]
+strip_images = 1

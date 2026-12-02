@@ -65,3 +65,6 @@ bit-identically.
   `[[defects]]` entry with `shape = "disc"` and the same values (results are
   bit-identical). Old scenario and run files with `[anomaly]` are not read.
   `examples/defect_disc.toml` (was `anomaly.toml`).
+  `examples/strip_defect.toml`: a cylinder drags a ridge across a
+  hydrophobic stripe (stick, slide at the pinning force
+  gamma_lv (cos theta_0 - cos theta_d) W, slip).
