@@ -225,6 +225,14 @@ $$ {#eq-stripe-pinning}
 here $0.88\cdot0.5\cdot100 = 44.0$; measured $44.05$. (Without contact-angle
 hysteresis this energy step is the only source of pinning; see @sec-anomaly-theory.)
 
+**Several lines.** `examples/checks/2d_cylinder_lines.toml` puts five such
+stripes ($105^\circ$, half width $2.5$) $10$ apart ahead of the ridge and
+drags it $80$ units. The front contact line crosses four of them; $F_x$ is
+a saw-tooth with period $10$ whose maxima are the pinning force
+@eq-stripe-pinning, $0.88\cdot0.259\cdot100 = 22.78$ (measured $22.79$).
+`examples/checks/` also holds the 3D counterpart with the sphere and both
+setups on random chemical roughness, as quick checks by eye.
+
 ## Roughness on the strip
 
 The random roughness field (`[roughness]`) is generated on an FFT grid
