@@ -131,8 +131,9 @@ def test_cell_volume_of_a_periodic_modulation():
 # -- configuration ---------------------------------------------------------------
 
 def test_strip_rejects_features_it_does_not_support_yet():
-    with pytest.raises(ConfigError, match="does not support mesh.remesh_enabled yet"):
-        loads('[mesh]\ngeometry = "strip"\n')
+    assert loads('[mesh]\ngeometry = "strip"\n')[0].mesh.remesh_enabled          # remeshed like the droplet
+    with pytest.raises(ConfigError, match="remesh_split_mode = 'local' only"):
+        loads('[mesh]\ngeometry = "strip"\nremesh_split_mode = "global"\n')
     text = '[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[roughness]\nenabled = false\n'
     cfg = loads('[mesh]\ngeometry = "strip"\nremesh_enabled = false\n')[0]
     assert cfg.obstacle.enabled and cfg.roughness.enabled     # a cylinder there; roughness periodic in y
@@ -247,7 +248,8 @@ def test_driver_refuses_an_unsupported_strip_config():
     from DropletRelaxer.driver import Driver
     cfg = driver_cfg()
     cfg.mesh.remesh_enabled = True
-    with pytest.raises(ConfigError, match="mesh.remesh_enabled"):
+    cfg.mesh.remesh_split_mode = "global"
+    with pytest.raises(ConfigError, match="remesh_split_mode"):
         Driver(cfg).run()
 
 

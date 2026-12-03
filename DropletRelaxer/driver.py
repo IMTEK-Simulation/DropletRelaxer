@@ -31,7 +31,8 @@ from .mesh import (_make_start_mesh_with_topology, build_dof_mask, collapse_shor
 from .quasistatic import QuasiStatic
 from .roughness import make_roughness_field
 from .solver import SolverDiverged, relax
-from .strip import make_strip_start_mesh, wetted_half_width
+from . import strip_remesh
+from .strip import Periodicity, make_strip_start_mesh, wetted_half_width
 from .substrate import _add_base_mesh_with_topology, base_triangle_mask, strip_base
 
 
@@ -163,6 +164,16 @@ class Driver:
             tris_d, edges = topology.dome_tris, topology.dome_edges
         last = (start_iter, verts, None, None, None, None)
         local_split = cfg.mesh.remesh_split_mode == "local"
+        # the zone around the obstacle: from the sphere's centre, or from the cylinder's axis on the strip
+        long_near = long_edges_near if self.periodic is None else strip_remesh.long_edges_near_axis
+        if self.periodic is None:
+            short_near = short_edges_near
+        else:
+            keep = np.zeros(len(verts), dtype=bool)
+            keep[np.r_[boundary_idx, self.periodic.masters, self.periodic.slaves]] = True
+
+            def short_near(*args):
+                return strip_remesh.short_edges_near_axis(*args, keep=keep)
         contact_radius = 2.0 * cfg.obstacle.radius
         contact_len = cfg.mesh.remesh_contact_len_ratio * L0
         every = max(int(cfg.output.every), 1)
@@ -177,7 +188,7 @@ class Driver:
                 if i > 0 and i % cfg.mesh.remesh_check_every == 0:
                     if check_split and (
                             max_edge_length(v, tris_d, edges=edges) / L0 > cfg.mesh.remesh_trigger_ratio
-                            or (local_split and sphere_center is not None and long_edges_near(
+                            or (local_split and sphere_center is not None and long_near(
                                 v, tris_d, sphere_center, contact_radius, 1.5 * contact_len))):
                         remesh_kind = "split"
                     elif check_collapse and short_edge_fraction(
@@ -185,7 +196,7 @@ class Driver:
                             ) > cfg.mesh.remesh_min_edge_fraction:
                         remesh_kind = "collapse"
                     elif (local_split and check_collapse and sphere_center is not None and i >= cc_block_until
-                            and short_edges_near(v, tris_d, sphere_center, contact_radius,
+                            and short_near(v, tris_d, sphere_center, contact_radius,
                                                  0.4 * contact_len)):
                         # The GLOBAL collapse trigger above never fires from a
                         # few pathologically tiny edges concentrated at the
@@ -222,6 +233,57 @@ class Driver:
             return last, "diverged"
 
         return last, None
+
+    def _remesh_strip(self, kind, verts, tris, boundary_idx, center, L0, it):
+        """A remesh of the periodic strip (strip_remesh.py), the counterpart
+        of the droplet's branches in run(): the same triggers, lengths and
+        bookkeeping, the zone measured from the cylinder axis. Updates
+        self.periodic; returns (verts, tris, boundary_idx, kind), kind None
+        if a contact collapse found nothing to do."""
+        cfg, per = self.cfg, self.periodic
+        R = cfg.obstacle.radius
+        contact_len = cfg.mesh.remesh_contact_len_ratio * L0
+        n_before = len(tris)
+
+        def collapse_passes(v, t, b, p, min_len, zone_min_len, zone_radius):
+            for _ in range(4):           # see the droplet's split branch: one pass freezes neighbours
+                n_here = len(t)
+                v, t, b, p = strip_remesh.collapse(v, t, b, p, min_len, center=center, zone_radius=zone_radius,
+                                                   zone_min_len=zone_min_len)
+                if len(t) == n_here:
+                    break
+            return v, t, b, p
+
+        if kind == "split":
+            distortion = max_edge_length(verts, tris) / L0
+            verts, tris, boundary_idx, per = strip_remesh.refine(
+                verts, tris, boundary_idx, per, cfg.mesh.remesh_local_target_ratio * L0, center,
+                2.0 * R, contact_len, obstacle_radius=R if center is not None else None)
+            if center is not None:
+                verts, tris, boundary_idx, per = collapse_passes(verts, tris, boundary_idx, per, 0.0,
+                                                                 0.4 * contact_len, 2.0 * R)
+            self.split_count += 1
+            self._log(f"        [strip split #{self.split_count} at iteration {it}: distortion {distortion:.2f}x, "
+                      f"{n_before} -> {len(tris)} triangles, {len(per.masters)} seam pairs]")
+        elif kind == "collapse":
+            verts, tris, boundary_idx, per = collapse_passes(
+                verts, tris, boundary_idx, per, cfg.mesh.remesh_min_edge_ratio * L0,
+                0.4 * contact_len if center is not None else None, 2.5 * R)
+            if len(tris) == n_before:
+                self.collapse_exhausted = True
+                self._log(f"        [strip collapse at iteration {it}: no safe collapses found -- "
+                          f"disabling further collapse checks]")
+            else:
+                self._log(f"        [strip collapse at iteration {it}: {n_before} -> {len(tris)} triangles]")
+        else:   # contact_collapse
+            verts, tris, boundary_idx, per = collapse_passes(verts, tris, boundary_idx, per, 0.0,
+                                                             0.4 * contact_len, 2.5 * R)
+            if len(tris) == n_before:
+                self.cc_block_until = it + 10 * cfg.mesh.remesh_check_every
+                return verts, tris, boundary_idx, None
+            self._log(f"        [strip contact collapse at iteration {it}: {n_before} -> {len(tris)} triangles]")
+        self.periodic = per
+        return verts, tris, boundary_idx, kind
 
     def _tick(self, i, quasi, total_iters, t_start):
         if not self.sinks:
@@ -358,10 +420,9 @@ class Driver:
                                          np.array(ck["boundary_idx"], dtype=np.int64))
             topology = _fast.MeshTopology(verts, tris, boundary_idx) if reuse_topology else None
             mask = build_dof_mask(len(verts), boundary_idx)
-            if periodic is not None and (len(verts) != len(self.run_info.verts)
-                                         or not np.array_equal(tris, self.run_info.tris)):
-                # The seam pairs come from the start mesh; the strip is not remeshed (yet).
-                raise ValueError("strip restart: the checkpoint mesh does not have the start mesh's topology")
+            if periodic is not None:
+                # the seam pairs of the checkpoint mesh (it may have been remeshed)
+                self.periodic = Periodicity.from_mesh(verts, tris, boundary_idx, periodic.width)
             self.epoch, self.split_count = int(sc["epoch"]), int(sc["split_count"])
             self.collapse_exhausted, self.cc_block_until = bool(sc["collapse_exhausted"]), int(sc["cc_block_until"])
             self._n_frames, self._last_frame_iter = int(sc["n_frames"]), sc["last_frame_iter"]
@@ -425,7 +486,13 @@ class Driver:
                 n_verts_before, n_tris_before = len(verts), len(tris)
                 verts, tris, boundary_idx = strip_base(verts, tris, boundary_idx)
 
-            if remesh_kind == "split":
+            if remesh_kind in ("split", "collapse", "contact_collapse") and self.periodic is not None:
+                verts, tris, boundary_idx, remesh_kind = self._remesh_strip(
+                    remesh_kind, verts, tris, boundary_idx, last[4], L0, start_iter)
+                if remesh_kind is None:
+                    verts, tris, boundary_idx = orig_state
+                mask = build_dof_mask(len(verts), boundary_idx)
+            elif remesh_kind == "split":
                 distortion = max_edge_length(verts, tris) / L0
                 n_before = len(tris)
                 if cfg.mesh.remesh_split_mode == "local":
@@ -541,8 +608,11 @@ class Driver:
                 # visible right under the sphere, where contact shears the
                 # surface) without materially changing the shape itself --
                 # see mesh.py:tangential_smooth.
-                verts = tangential_smooth(verts, tris, boundary_idx)
-                if cfg.mesh.base_mesh_enabled:
+                if self.periodic is not None:
+                    verts = strip_remesh.smooth(verts, tris, boundary_idx, self.periodic)
+                else:
+                    verts = tangential_smooth(verts, tris, boundary_idx)
+                if cfg.mesh.base_mesh_enabled and self.periodic is None:
                     verts, tris, boundary_idx, topology = _add_base_mesh_with_topology(
                         verts, tris, boundary_idx, reuse_topology=reuse_topology
                     )
@@ -560,7 +630,7 @@ class Driver:
                     "n_tris_before": n_tris_before, "n_tris_after": len(tris),
                     "verts": readonly(verts), "tris": readonly(tris), "boundary_idx": readonly(boundary_idx),
                     "sphere_center": readonly(sc_now),
-                    "wetted_loop": readonly(wetted_loop_indices(cfg, verts, tris, sc_now)),
+                    "wetted_loop": readonly(wetted_loop_indices(cfg, verts, tris, sc_now, self.periodic)),
                 }))
 
         elapsed = time.perf_counter() - t0

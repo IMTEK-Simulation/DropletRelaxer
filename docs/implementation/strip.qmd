@@ -241,9 +241,43 @@ its extent in $x$), so it is periodic with the cell and the contact lines
 vary along $y$. Its contact-line flux uses $\oint F\,\mathrm{d}y$, to which
 the seam segments of the ring contribute nothing.
 
-**Not yet available with the strip** (refused when the scenario is loaded):
-remeshing. A restart takes the seam pairs from the start mesh, which is
-possible because the strip is not remeshed.
+## Remeshing on the strip {#sec-strip-remeshing}
+
+The strip is remeshed with the droplet's local scheme (@sec-remeshing):
+the same triggers, Rivara refinement to `remesh_local_target_ratio` and,
+near the obstacle, `remesh_contact_len_ratio` times the start mean edge
+length, and edge collapses. The zone around the obstacle is measured from
+the cylinder's axis ($x$ and $z$) instead of from the sphere's centre.
+Without it a dragged cylinder loses its wetted patch: the liquid lags
+behind, rows of vertices leave the patch at its front, none join at its
+rear, and a single row of long triangles spans the patch with chords deep
+inside the cylinder.
+
+Three additions keep the cell periodic (`strip_remesh.py`):
+
+- **Paired seam splits.** In the cell mesh a seam edge is a boundary edge,
+  so Rivara may bisect it on one seam only. Afterwards every seam vertex
+  without a partner gets one: its twin edge on the other seam is bisected
+  at the same point (`pair_seams`). The seam vertices between two old pairs
+  all lie on the old straight edge and are matched by their position along
+  it. Bisections are planar, so area and volume do not change.
+- **Collapses keep the seams.** Like the contact lines, seam vertices are
+  never removed; the seams only gain vertices, in pairs. The
+  contact-collapse trigger ignores edges between two such vertices (a
+  collapse could not remove them).
+- **Periodic smoothing** after a remesh (`Periodicity.tangential_smooth_step`).
+
+New vertices of a refinement that lie inside the cylinder (midpoints of
+chords of the wetted patch) are put onto its surface. Only
+`remesh_split_mode = "local"` is available on the strip.
+
+The seam pairs are read off the mesh after every remesh and on a restart
+(`Periodicity.from_mesh`): the seam vertices end the open boundary edges
+that are no contact-line edges, masters lie exactly on $y=0$, slaves
+exactly on $y=W$, and a pair has bit-identical $x$ and $z$ (`sync`).
+Sorted by master index, they equal the start mesh's pairs, so the run file
+needs no extra data, and a restart from a remeshed checkpoint reproduces
+the uninterrupted run bit for bit.
 
 ## Display
 

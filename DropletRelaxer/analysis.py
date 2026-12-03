@@ -7,7 +7,8 @@ import numpy as np
 from .defects import defects_energy_and_grad
 from .energy import cross3, substrate_wall_energy_and_grad
 from .substrate import base_triangle_mask
-from .wetting import compute_wetted_set, cylinder_wetted_area_and_grad, patch_solid_angle, wetted_boundary_loop
+from .wetting import (compute_wetted_set, compute_wetted_set_cylinder, cylinder_wetted_area_and_grad,
+                      patch_solid_angle, unique_edges, wetted_boundary_edges, wetted_boundary_loop)
 
 
 def surface_free_energy(cfg, verts, tris, boundary_idx, A_lv, sphere_center=None, wetted_loop=None, roughness=None):
@@ -76,14 +77,23 @@ def sphere_gap(sphere_center, radius):
     return float("nan") if sphere_center is None else float(sphere_center[2]) - float(radius)
 
 
-def wetted_loop_indices(cfg, verts, tris, sphere_center):
+def wetted_loop_indices(cfg, verts, tris, sphere_center, periodic=None):
     """Vertex indices of the current three-phase loop on the sphere for a
     given mesh (same detection as solver.relax), or None without a contact
     patch. Used to report the contact line right after a remesh, when the loop
-    of the last yielded state no longer matches the vertex numbering."""
+    of the last yielded state no longer matches the vertex numbering. On the
+    periodic strip (`periodic`): the cylinder's directed boundary edges,
+    flattened (as DropletProblem.evaluate gives them)."""
     oc = cfg.obstacle
-    if not (oc.enabled and oc.wetting_enabled) or sphere_center is None or cfg.mesh.geometry == "strip":
-        return None     # (the strip is not remeshed, so this is not needed there)
+    if not (oc.enabled and oc.wetting_enabled) or sphere_center is None:
+        return None
+    if periodic is not None:
+        wet = compute_wetted_set_cylinder(verts, tris, sphere_center, oc.radius, oc.wetting_snap_distance,
+                                          unique_edges(tris), periodic)
+        if wet.sum() < oc.wetting_min_patch_vertices:
+            return None
+        bnd = wetted_boundary_edges(wet, tris)
+        return None if bnd is None else bnd.ravel()
     wet = compute_wetted_set(verts, tris, sphere_center, oc.radius, oc.wetting_snap_distance)
     if wet.sum() < oc.wetting_min_patch_vertices or not wet[tris].all(axis=1).any():
         return None

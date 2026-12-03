@@ -39,9 +39,9 @@ class MeshConfig:
     open (no base mesh, base_mesh_enabled is ignored). The obstacle is then
     a cylinder along y spanning the cell (see ObstacleConfig), and the
     roughness field is periodic in y with the cell (RoughnessConfig.box_size
-    is then its extent in x). Not yet available with the strip: remeshing --
-    switch it off (mesh.remesh_enabled = false). Defects must be stripes
-    along y (DefectConfig)."""
+    is then its extent in x). Remeshing works as for the droplet, with
+    remesh_split_mode = "local" only (strip_remesh.py). Defects must be
+    stripes along y (DefectConfig)."""
 
     strip_width: float = 100.0
     """geometry = "strip": period W of the cell in y, in the final length
@@ -797,7 +797,7 @@ CHOICES = {
 DEFECT_SHAPES = ("disc", "stripe")
 
 # Features that cannot (yet) be combined with the periodic strip.
-STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"),)
+STRIP_UNSUPPORTED = ()
 
 
 def check_choices(cfg):
@@ -812,6 +812,8 @@ def check_choices(cfg):
         if on:
             raise ConfigError(f"mesh.geometry = 'strip' does not support {', '.join(on)} yet: "
                               f"set {' and '.join(on)} = false")
+        if cfg.mesh.remesh_enabled and cfg.mesh.remesh_split_mode != "local":
+            raise ConfigError("mesh.geometry = 'strip' remeshes with mesh.remesh_split_mode = 'local' only")
         if not (cfg.mesh.strip_width > 0 and cfg.mesh.strip_n_across >= 2):
             raise ConfigError("mesh.geometry = 'strip' needs strip_width > 0 and strip_n_across >= 2")
     for k, d in enumerate(cfg.defects):

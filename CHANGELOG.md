@@ -79,5 +79,11 @@ bit-identically.
   for display by a grey base and cross sections at the cell boundaries
   (`strip_closure`); the substrate drawing grows in x to cover the obstacle
   path with a margin (strip and droplet).
+- Remeshing on the periodic strip (`strip_remesh.py`): local refinement and
+  collapse as for the droplet, the zone measured from the cylinder axis,
+  seam edges split in pairs, seams and contact lines never collapsed; the
+  seam pairs are read off the mesh (restarts from remeshed checkpoints are
+  bit-identical). Keeps the wetted patch of a dragged cylinder resolved.
+  `remesh_enabled` is no longer refused on the strip (local split mode only).
 - Faster defect quadrature: Gauss nodes and profile polynomials are cached
   (several stripes: about 4x per iteration; results unchanged).
