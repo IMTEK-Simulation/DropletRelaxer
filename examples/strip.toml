@@ -30,4 +30,3 @@ every = 100
 
 [viewer]
 curvature_clim = [0.0, 1.0]   # a ridge is less curved than a droplet of the same volume
-strip_images = 1              # translucent periodic copies on each side

@@ -34,4 +34,3 @@ rms_kappa = 0.2
 
 [viewer]
 curvature_clim = [0.0, 1.0]
-strip_images = 1

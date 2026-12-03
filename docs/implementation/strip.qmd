@@ -248,7 +248,19 @@ possible because the strip is not remeshed.
 ## Display
 
 The viewer draws the two contact lines as open lines, centres the camera
-and the substrate grid on the cell, and draws `strip_images` translucent
-periodic copies on each side (`[viewer]` table). The copies share the
-cell's mesh and follow every frame. The cylinder is drawn closed over the
-cell and its copies, its contact lines without the seam edges.
+on the cell, and draws `strip_images` cell widths of translucent periodic
+copies on each side (`[viewer]` table; default $0.5$: the copies are cut by
+clipping planes at $y=-W/2$ and $y=3W/2$). The copies use the cell's mesh
+and follow every frame. The cylinder is drawn closed over the cell and its
+copies, its contact lines without the seam edges. With `strip_closure`
+the liquid is closed for display only: a grey base on the substrate (the
+ring of both contact lines and the seam segments, triangulated; also under
+the copies) and grey cross sections at $y=0$ and $y=W$ (the open boundary
+chains of the mesh on the seams, closed along the substrate). The
+computation has no base mesh on the strip (its Young term comes from the contact lines).
+
+In x the substrate grid, the roughness colouring and the defect bands
+cover the liquid's start footprint moved along the whole obstacle path,
+plus a margin of $0.75$ start widths on each side (at least
+`substrate_size`); this holds for the droplet too. Only the roughness has
+a bound in the computation: its field box `roughness.box_size`.

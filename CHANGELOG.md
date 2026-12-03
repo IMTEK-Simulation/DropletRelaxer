@@ -74,5 +74,10 @@ bit-identically.
   (2D, periodic strip) or sphere (3D) dragging the liquid across random
   chemical roughness or across five hydrophobic line defects (saw-tooth Fx
   at the pinning force).
+- Viewer: on the periodic strip the copies are cut to half a cell on each
+  side (`strip_images = 0.5`, fractions allowed) and the liquid is closed
+  for display by a grey base and cross sections at the cell boundaries
+  (`strip_closure`); the substrate drawing grows in x to cover the obstacle
+  path with a margin (strip and droplet).
 - Faster defect quadrature: Gauss nodes and profile polynomials are cached
   (several stripes: about 4x per iteration; results unchanged).

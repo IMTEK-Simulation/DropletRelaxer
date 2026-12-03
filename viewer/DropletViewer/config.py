@@ -62,14 +62,25 @@ class ViewerConfig:
     than only being visible via the small axes triad in the corner."""
 
     substrate_size: float = 3.5
-    """Side length of the substrate grid, centered at the origin. For the
-    periodic strip it is the extent in x; in y the grid covers the cell and
-    its periodic images."""
+    """Minimum side length of the substrate grid (in units of the droplet
+    radius), centered at the origin. In x the grid (with the roughness and
+    defect overlays) grows to cover the obstacle path plus the liquid's
+    start width and a margin on both sides. For the periodic strip it is
+    the minimum extent in x; in y the grid covers the cell and its periodic
+    images."""
 
-    strip_images: int = 1
-    """Periodic strip (MeshConfig.geometry = "strip"): number of periodic
-    copies of the simulated cell drawn on each side in y (0 = the cell
-    only). Display only."""
+    strip_images: float = 0.5
+    """Periodic strip (MeshConfig.geometry = "strip"): how many cell widths
+    of periodic copies of the simulated cell are drawn on each side in y
+    (0 = the cell only; fractions cut the outermost copy, 0.5 = half a cell
+    on each side). Display only."""
+
+    strip_closure: bool = True
+    """Periodic strip: close the liquid for display with its base on the
+    substrate (between the two contact lines, also under the copies) and
+    its cross sections at the cell boundaries y = 0 and y = W (plain grey,
+    like the base of the droplet). Display only: the strip has no base
+    mesh in the computation."""
 
     strip_image_opacity: float = 0.35
     """Opacity of those copies (the simulated cell itself is opaque)."""

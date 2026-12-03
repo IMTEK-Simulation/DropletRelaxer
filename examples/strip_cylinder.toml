@@ -33,4 +33,3 @@ enabled = false            # not yet available for the strip
 
 [viewer]
 curvature_clim = [0.0, 1.0]
-strip_images = 1
