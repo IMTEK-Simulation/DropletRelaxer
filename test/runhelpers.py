@@ -31,7 +31,7 @@ def run_solver(cfg, verts, tris, bidx, mask, V0, n_iter, start_iter=0, diag=None
     diag = {} if diag is None else diag
     last = None
     for out in relax(verts.copy(), tris, bidx, mask, cfg.solver, cfg.obstacle, start_iter=start_iter,
-                     stop_iter=start_iter + n_iter, V_target=V0, diag=diag, anomaly_cfg=cfg.anomaly,
+                     stop_iter=start_iter + n_iter, V_target=V0, diag=diag, defects=cfg.defects,
                      roughness=roughness):
         last = out
     return last, diag
@@ -41,7 +41,6 @@ def static_cfg(angle_deg=90.0, sphere=False, n_iter=3000):
     cfg = fresh_config()
     cfg.solver.contact_angle_deg = angle_deg
     cfg.solver.n_iterations = n_iter
-    cfg.anomaly.enabled = False
     cfg.obstacle.enabled = sphere
     cfg.quasi.enabled = False   # these tests drive relax() with a fixed iteration count
     return cfg

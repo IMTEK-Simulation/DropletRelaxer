@@ -526,7 +526,7 @@ def short_edge_fraction(verts, tris, threshold, *, edges=None):
 
 
 def refine_rivara(verts, tris, boundary_idx, max_len, fine_center=None, fine_radius=0.0,
-                  fine_len=None, max_new_vertices=20000):
+                  fine_len=None, max_new_vertices=20000, fine_axis_y=False):
     """LOCAL refinement by Rivara longest-edge bisection -- the local
     counterpart of subdivide_mesh's global 1-to-4 split.
 
@@ -553,10 +553,15 @@ def refine_rivara(verts, tris, boundary_idx, max_len, fine_center=None, fine_rad
     inserted into the ring at the right place (the ring vertex list is
     returned in cyclic order again, longer).
 
+    `fine_axis_y`: the fine zone is the distance from the LINE through
+    `fine_center` along y (the cylinder of the periodic strip), not from the
+    point.
+
     Returns (new_verts, new_tris, new_boundary_idx). Old vertex indices
     are unchanged (new vertices are appended), so per-vertex data can be
     carried over by extending it."""
     pos = [np.asarray(p, dtype=float) for p in verts]
+    dist_w = np.array([1.0, 0.0, 1.0]) if fine_axis_y else None
     tri = {ti: tuple(int(x) for x in t) for ti, t in enumerate(tris)}
     next_tri = len(tri)
     edge_map = {}  # undirected edge -> set of triangle ids
@@ -591,7 +596,8 @@ def refine_rivara(verts, tris, boundary_idx, max_len, fine_center=None, fine_rad
     def target_len(a, b):
         if fine_len is not None and fine_center is not None:
             mid = 0.5 * (pos[a] + pos[b])
-            if np.linalg.norm(mid - fine_center) < fine_radius:
+            off = mid - fine_center if dist_w is None else (mid - fine_center) * dist_w
+            if np.linalg.norm(off) < fine_radius:
                 return min(fine_len, max_len)
         return max_len
 
@@ -667,7 +673,7 @@ def refine_rivara(verts, tris, boundary_idx, max_len, fine_center=None, fine_rad
         and has not been re-cut since is guaranteed not too long."""
         T = np.array([tri[i] for i in ids])
         Pm = np.array(pos)
-        if not _fast.use_native_kernels():
+        if not _fast.use_native_kernels() and dist_w is None:
             has_fine = fine_len is not None and fine_center is not None
             center = np.asarray(fine_center, dtype=float) if has_fine else np.zeros(3)
             flag = _fast.numba_kernels().rivara_prescan_kernel(
@@ -682,6 +688,8 @@ def refine_rivara(verts, tris, boundary_idx, max_len, fine_center=None, fine_rad
             target = np.full(len(ids), float(max_len))
             if fine_len is not None and fine_center is not None:
                 mid = 0.5 * (pa + pb) - fine_center
+                if dist_w is not None:
+                    mid = mid * dist_w
                 inside = np.sqrt(np.einsum('ij,ij->i', mid, mid)) < fine_radius
                 target[inside] = min(fine_len, max_len)
             flag |= length > target * (1.0 - 1e-9)

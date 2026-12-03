@@ -2,7 +2,8 @@
 Configuration of a run.
 
 Every parameter lives in one of the dataclasses below, one per TOML table
-([mesh], [solver], [obstacle], [output], [anomaly], [roughness], [quasi]).
+([mesh], [solver], [obstacle], [output], [roughness], [quasi]), plus a list
+of chemical defects on the substrate ([[defects]], one table per defect).
 A scenario is a TOML file that sets only what differs from these defaults;
 `load()` reads it (strictly: unknown keys and wrong types are errors),
 `dumps()` writes a complete one. The string below each field documents it.
@@ -18,7 +19,7 @@ import inspect
 import json
 import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
-from typing import Optional, Tuple, Union, get_args, get_origin
+from typing import List, Optional, Tuple, Union, get_args, get_origin
 
 
 @dataclass
@@ -36,10 +37,11 @@ class MeshConfig:
     start ridge has half width `radius` and height `start_height` before
     the rescaling to `target_volume` (the volume of ONE cell); it is always
     open (no base mesh, base_mesh_enabled is ignored). The obstacle is then
-    a cylinder along y spanning the cell (see ObstacleConfig). Not yet
-    available with the strip: remeshing, the anomaly and roughness --
-    switch them off (mesh.remesh_enabled, anomaly.enabled,
-    roughness.enabled = false)."""
+    a cylinder along y spanning the cell (see ObstacleConfig), and the
+    roughness field is periodic in y with the cell (RoughnessConfig.box_size
+    is then its extent in x). Remeshing works as for the droplet, with
+    remesh_split_mode = "local" only (strip_remesh.py). Defects must be
+    stripes along y (DefectConfig)."""
 
     strip_width: float = 100.0
     """geometry = "strip": period W of the cell in y, in the final length
@@ -467,26 +469,43 @@ class OutputConfig:
 
 
 @dataclass
-class AnomalyConfig:
-    """Circular wettability anomaly on the substrate (see anomaly.py): inside
-    the disc the wall has another contact angle than elsewhere
-    (`SolverConfig.contact_angle_deg`). All lengths are in the same
-    physical units as the sphere positions (ObstacleConfig.center_*), NOT
-    rescaled with the mesh."""
-    enabled: bool = False
-    """Master switch."""
+class DefectConfig:
+    """One chemical defect on the substrate (defects.py): inside it the wall
+    has another Young contact angle than elsewhere
+    (SolverConfig.contact_angle_deg), with a smooth transition at its edge.
+    A scenario lists any number of them as [[defects]] tables; they add up
+    (where two overlap, both changes of cos(theta) apply). Lengths are in the
+    same physical units as the obstacle positions, NOT rescaled with the
+    mesh. On the periodic strip only stripes along y (angle_deg = 90) are
+    allowed: anything else would not repeat with the cell."""
+
+    shape: str = "disc"
+    """"disc": a circular spot (centre center_xy, radius `radius`).
+    "stripe": an infinitely long band of half width `radius` whose centre
+    line passes through center_xy in the direction angle_deg -- e.g. a
+    missing row of particles."""
+
     center_xy: Tuple[float, float] = (80.0, 0.0)
-    """Centre of the disc in the substrate plane (x, y)."""
+    """Centre of the disc, or a point on the stripe's centre line (x, y)."""
+
     radius: float = 20.0
-    """Radius of the disc (centre of the transition zone)."""
+    """Radius of the disc, or HALF width of the stripe (to the centre of the
+    transition zone)."""
+
+    angle_deg: float = 90.0
+    """Stripe only: direction of the centre line, measured from the x-axis
+    (90 = along y)."""
+
     contact_angle_deg: float = 120.0
-    """Young contact angle on the disc: < 90 = more hydrophilic (the droplet
-    is drawn onto it), > 90 = more hydrophobic (the droplet avoids it)."""
+    """Young contact angle on the defect: < 90 = more hydrophilic (the liquid
+    is drawn onto it), > 90 = more hydrophobic (the liquid avoids it)."""
+
     transition_fraction: float = 0.1
-    """Total width of the smooth transition zone as a fraction of the radius
-    (0.1 -> from 0.95 r to 1.05 r; quintic smoothstep, C2). It should not
-    be much smaller than the contact-line edge length (printed at the
-    start of a run), otherwise the contact line cannot resolve it."""
+    """Total width of the smooth transition zone as a fraction of `radius`
+    (0.1 -> from 0.95 to 1.05 times radius from the centre (line); quintic
+    smoothstep, C2). It should not be much smaller than the contact-line edge
+    length (printed at the start of a run), otherwise the contact line cannot
+    resolve it."""
 
 
 @dataclass
@@ -496,7 +515,7 @@ class RoughnessConfig:
     wettability field delta_kappa(x, y) to the wall energy
     E = -gamma_lv * Int_wetted delta_kappa dA (contact-line vertices only).
     Lengths are in the same physical units as the sphere positions and the
-    anomaly (NOT rescaled with the mesh)."""
+    defects (NOT rescaled with the mesh)."""
     enabled: bool = True
     """Master switch."""
     mode: str = "chemical"
@@ -520,7 +539,9 @@ class RoughnessConfig:
     # --- spectrum / geometry ----------------------------------------------
     box_size: float = 400.0
     """Side L of the field box, centred on the origin (periodic when generated).
-    The contact line must stay inside [-L/2, L/2]^2 (warning otherwise)."""
+    The contact line must stay inside [-L/2, L/2]^2 (warning otherwise). On
+    the periodic strip L is the extent in x only (rounded up to whole grid
+    cells); in y the field spans the cell and is periodic with it."""
     q_cutoff: Optional[float] = None
     """Explicit upper wavenumber q_c; None -> from the initial contact-line edge
     length l: q_c = 2 pi / (wavelengths_per_edge * l)."""
@@ -551,7 +572,7 @@ class QuasiStaticConfig:
     step: float = 0.1
     """Path length per sphere step. Should be clearly smaller than the shortest
     wavelength of the substrate field (RoughnessConfig: lambda_c = 4 * contact
-    line edge length, ~20 here) and than the anomaly width."""
+    line edge length, ~20 here) and than the transition width of the defects."""
 
     adaptive: bool = False
     """False: fixed step; a step that does not converge within max_iter_per_step
@@ -598,12 +619,18 @@ class Config:
     """The rigid sphere: path, contact, wetting."""
     output: OutputConfig = field(default_factory=OutputConfig)
     """Frame and checkpoint cadence."""
-    anomaly: AnomalyConfig = field(default_factory=AnomalyConfig)
-    """Circular wettability anomaly on the substrate."""
     roughness: RoughnessConfig = field(default_factory=RoughnessConfig)
     """Random substrate roughness / chemical disorder."""
     quasi: QuasiStaticConfig = field(default_factory=QuasiStaticConfig)
     """Quasi-static (event-driven) sphere stepping."""
+    defects: List[DefectConfig] = field(default_factory=list)
+    """Chemical defects on the substrate ([[defects]] tables, any number)."""
+
+
+def group_class(f):
+    """The dataclass of a Config field `f`: its type, or the element type of a
+    list group such as `defects`."""
+    return get_args(f.type)[0] if get_origin(f.type) is list else f.type
 
 
 def apply_volume_scale(cfg, mesh_scale):
@@ -720,9 +747,16 @@ def apply_overrides(table, overrides):
         keys, value = parse_override(text)
         d = table
         for k in keys[:-1]:
+            if isinstance(d, list):              # defects.0.radius = ...: an entry of a list of tables
+                if not (k.isdigit() and int(k) < len(d)):
+                    raise ConfigError(f"override '{text}': no entry '{k}' (there are {len(d)})")
+                d = d[int(k)]
+                continue
             d = d.setdefault(k, {})
-            if not isinstance(d, dict):
+            if not isinstance(d, (dict, list)):
                 raise ConfigError(f"override '{text}': '{k}' is not a table")
+        if isinstance(d, list):
+            raise ConfigError(f"override '{text}': give an entry number, e.g. '{'.'.join(keys)}.0.key=value'")
         d[keys[-1]] = value
     return table
 
@@ -733,12 +767,18 @@ VIEWER_TABLE = "viewer"
 def from_table(table):
     """Config from a parsed TOML dict (the [viewer] table is ignored here)."""
     cfg = Config()
-    groups = {f.name for f in fields(Config)}
+    groups = {f.name: f for f in fields(Config)}
     for name, values in table.items():
         if name == VIEWER_TABLE:
             continue
         if name not in groups:
-            raise ConfigError(f"unknown table [{name}]{_suggest(name, groups | {VIEWER_TABLE})}")
+            raise ConfigError(f"unknown table [{name}]{_suggest(name, set(groups) | {VIEWER_TABLE})}")
+        cls = group_class(groups[name])
+        if cls is not groups[name].type:          # a list group: [[name]] tables
+            if not (isinstance(values, list) and all(isinstance(v, dict) for v in values)):
+                raise ConfigError(f"'{name}' must be a list of tables ([[{name}]])")
+            setattr(cfg, name, [dataclass_from_dict(cls(), v, f"{name}[{k}]") for k, v in enumerate(values)])
+            continue
         if not isinstance(values, dict):
             raise ConfigError(f"'{name}' must be a table ([{name}])")
         dataclass_from_dict(getattr(cfg, name), values, name)
@@ -754,8 +794,10 @@ CHOICES = {
 }
 
 
+DEFECT_SHAPES = ("disc", "stripe")
+
 # Features that cannot (yet) be combined with the periodic strip.
-STRIP_UNSUPPORTED = (("mesh", "remesh_enabled"), ("anomaly", "enabled"), ("roughness", "enabled"))
+STRIP_UNSUPPORTED = ()
 
 
 def check_choices(cfg):
@@ -770,8 +812,19 @@ def check_choices(cfg):
         if on:
             raise ConfigError(f"mesh.geometry = 'strip' does not support {', '.join(on)} yet: "
                               f"set {' and '.join(on)} = false")
+        if cfg.mesh.remesh_enabled and cfg.mesh.remesh_split_mode != "local":
+            raise ConfigError("mesh.geometry = 'strip' remeshes with mesh.remesh_split_mode = 'local' only")
         if not (cfg.mesh.strip_width > 0 and cfg.mesh.strip_n_across >= 2):
             raise ConfigError("mesh.geometry = 'strip' needs strip_width > 0 and strip_n_across >= 2")
+    for k, d in enumerate(cfg.defects):
+        if d.shape not in DEFECT_SHAPES:
+            raise ConfigError(f"defects[{k}].shape = {d.shape!r}: choose one of "
+                              f"{', '.join(map(repr, DEFECT_SHAPES))}")
+        if not (d.radius > 0 and d.transition_fraction > 0):
+            raise ConfigError(f"defects[{k}]: radius and transition_fraction must be > 0")
+        if cfg.mesh.geometry == "strip" and not (d.shape == "stripe" and d.angle_deg % 180.0 == 90.0):
+            raise ConfigError(f"defects[{k}]: on the periodic strip only stripes along y "
+                              f"(shape = 'stripe', angle_deg = 90) repeat with the cell")
 
 
 def loads(text, overrides=()):
@@ -819,12 +872,15 @@ def field_docs(cls):
 
 
 def to_table(cfg):
-    """Nested dict of all set (non-None) values of a Config or group."""
+    """Nested dict of all set (non-None) values of a Config or group (a list
+    group becomes a list of dicts)."""
     out = {}
     for f in fields(cfg):
         v = getattr(cfg, f.name)
         if is_dataclass(v):
             out[f.name] = to_table(v)
+        elif isinstance(v, list) and all(is_dataclass(x) for x in v):
+            out[f.name] = [to_table(x) for x in v]
         elif v is not None:
             out[f.name] = list(v) if isinstance(v, tuple) else v
     return out
@@ -834,8 +890,9 @@ def dumps_table(table, docs=None):
     """TOML text of a two-level dict {table: {key: value}}; `docs` maps table
     name -> {key: docstring} to write as comments above each key."""
     lines = []
-    for name, values in table.items():
-        lines.append(f"[{name}]")
+
+    def block(header, name, values):
+        lines.append(header)
         for key, v in values.items():
             doc = (docs or {}).get(name, {}).get(key)
             if doc:
@@ -844,6 +901,13 @@ def dumps_table(table, docs=None):
             if doc:
                 lines.append("")
         lines.append("")
+
+    for name, values in table.items():
+        if isinstance(values, list):             # a list of tables: [[name]] blocks (none for an empty list)
+            for v in values:
+                block(f"[[{name}]]", name, v)
+        else:
+            block(f"[{name}]", name, values)
     return "\n".join(lines).rstrip() + "\n"
 
 
@@ -853,7 +917,7 @@ def dumps(cfg, viewer=None, docs=False):
     `viewer` (a dict) if given. With `docs`, every key is preceded by its
     documentation as comments."""
     table = to_table(cfg)
-    doc = {f.name: field_docs(type(getattr(cfg, f.name))) for f in fields(cfg)} if docs else None
+    doc = {f.name: field_docs(group_class(f)) for f in fields(cfg)} if docs else None
     if viewer:
         table[VIEWER_TABLE] = viewer
     return dumps_table(table, doc)

@@ -12,7 +12,7 @@
 geometry = "strip"
 strip_width = 250.0
 target_volume = 325000.0   # same cross-section as strip.toml (1300 per unit length)
-remesh_enabled = false
+remesh_enabled = false     # the pinch-off is followed on the start mesh
 
 [solver]
 contact_angle_deg = 90.0
@@ -29,4 +29,3 @@ every = 100
 
 [viewer]
 curvature_clim = [0.0, 1.0]
-strip_images = 1

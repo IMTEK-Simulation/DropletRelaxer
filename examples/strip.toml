@@ -13,7 +13,7 @@
 geometry = "strip"
 strip_width = 100.0        # period in y
 target_volume = 130000.0   # liquid volume of one cell
-remesh_enabled = false     # not yet available for the strip
+remesh_enabled = false     # a ridge at rest: the start mesh suffices
 
 [solver]
 contact_angle_deg = 60.0
@@ -30,4 +30,3 @@ every = 100
 
 [viewer]
 curvature_clim = [0.0, 1.0]   # a ridge is less curved than a droplet of the same volume
-strip_images = 1              # translucent periodic copies on each side

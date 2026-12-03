@@ -56,3 +56,36 @@ bit-identically.
   cylinder. Contact-line vertices on the strip are kept evenly spaced by a
   weak spring along y; smoothing works across the seam.
   `examples/strip_cylinder.toml`.
+- Chemical defects: any number of `[[defects]]` tables, each a disc or a
+  stripe (band of given half width and direction, e.g. a missing row of
+  particles) with its own contact angle and smooth edge; their Young terms
+  add up, evaluated exactly as contact-line fluxes with analytic gradients
+  (`defects.py`). Stripes along y also work on the periodic strip.
+  **Breaking:** the table `[anomaly]` is gone; a former anomaly is a
+  `[[defects]]` entry with `shape = "disc"` and the same values (results are
+  bit-identical). Old scenario and run files with `[anomaly]` are not read.
+  `examples/defect_disc.toml` (was `anomaly.toml`).
+  `examples/strip_defect.toml`: a cylinder drags a ridge across a
+  hydrophobic stripe (stick, slide at the pinning force
+  gamma_lv (cos theta_0 - cos theta_d) W, slip).
+- Roughness on the periodic strip: the random field is generated periodic
+  in y with the cell width (`box_size` is then its extent in x).
+- `examples/checks/`: four scenarios to check a setup by eye, a cylinder
+  (2D, periodic strip) or sphere (3D) dragging the liquid across random
+  chemical roughness or across five hydrophobic line defects (saw-tooth Fx
+  at the pinning force).
+- Viewer: on the periodic strip the copies are cut to half a cell on each
+  side (`strip_images = 0.5`, fractions allowed) and the liquid is closed
+  for display by a grey base and cross sections at the cell boundaries
+  (`strip_closure`); the substrate drawing grows in x to cover the obstacle
+  path with a margin (strip and droplet).
+- Remeshing on the periodic strip (`strip_remesh.py`): local refinement and
+  collapse as for the droplet, the zone measured from the cylinder axis,
+  seam edges split and collapsed in pairs, contact lines never collapsed; the
+  seam pairs are read off the mesh (restarts from remeshed checkpoints are
+  bit-identical). Keeps the wetted patch of a dragged cylinder resolved.
+  `remesh_enabled` is no longer refused on the strip (local split mode only).
+  The 2D checks in `examples/checks/` now remesh (coarser lengths than the
+  droplet's default).
+- Faster defect quadrature: Gauss nodes and profile polynomials are cached
+  (several stripes: about 4x per iteration; results unchanged).

@@ -27,7 +27,7 @@ planes contribute nothing to it.
 
 import numpy as np
 
-from .energy import volume_zflux_and_grad
+from .energy import scatter_add_rows, volume_zflux_and_grad
 
 
 class Periodicity:
@@ -43,6 +43,36 @@ class Periodicity:
             raise ValueError("seam pairs must be one-to-one")
         self.width = float(width)
         self.shift = np.array([0.0, self.width, 0.0])
+        self._edge_cache = None    # (edges array, n_verts, split) of neighbour_offsets
+
+    @classmethod
+    def from_mesh(cls, verts, tris, boundary_idx, width):
+        """The seam pairs of a strip mesh, read off the mesh itself: the seam
+        vertices are the ends of the open boundary edges that are no contact-
+        line edges; masters lie exactly on y = 0, slaves exactly on y = W,
+        and a pair has bit-identical x and z (`sync`). Sorted by master
+        index (the start mesh's order), so a mesh that has not been remeshed
+        gives exactly its original pairs. Used after a remesh and on restart."""
+        tris = np.asarray(tris)
+        e = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+        uniq, count = np.unique(e, axis=0, return_counts=True)
+        open_edges = uniq[count == 1]
+        b = np.asarray(boundary_idx)
+        ring = {(int(min(p, q)), int(max(p, q))) for p, q in zip(b, np.roll(b, -1))}
+        seam = np.array([ed for ed in open_edges.tolist() if tuple(ed) not in ring], dtype=np.int64).reshape(-1, 2)
+        sv = np.unique(seam)
+        masters = sv[verts[sv, 1] == 0.0]
+        slaves = sv[verts[sv, 1] == width]
+        if len(masters) + len(slaves) != len(sv):
+            raise ValueError("strip mesh: a seam vertex lies neither on y = 0 nor on y = W")
+        by_xz = {(float(verts[s, 0]), float(verts[s, 2])): int(s) for s in slaves}
+        try:
+            partner = np.array([by_xz[(float(verts[m, 0]), float(verts[m, 2]))] for m in masters], dtype=np.int64)
+        except KeyError:
+            raise ValueError("strip mesh: a seam vertex on y = 0 has no copy on y = W") from None
+        if len(partner) != len(slaves):
+            raise ValueError("strip mesh: the seams have different numbers of vertices")
+        return cls(masters, partner, width)
 
     def fold(self, g):
         """In place: the gradient of each slave added to its master, slaves 0."""
@@ -72,19 +102,23 @@ class Periodicity:
         along the y = W seam duplicate those along y = 0 and are skipped.
         `weights` (per vertex, optional) weight each neighbour. Slaves get
         their master's values."""
-        is_slave = np.zeros(len(verts), dtype=bool)
-        is_slave[self.slaves] = True
-        e = edges[~(is_slave[edges[:, 0]] & is_slave[edges[:, 1]])]
-        a, b = e[:, 0], e[:, 1]
+        cached = self._edge_cache
+        if cached is not None and cached[0] is edges and cached[1] == len(verts):
+            a, b, ab = cached[2]
+        else:                      # once per mesh: the solver passes the same edges array every iteration
+            is_slave = np.zeros(len(verts), dtype=bool)
+            is_slave[self.slaves] = True
+            e = edges[~(is_slave[edges[:, 0]] & is_slave[edges[:, 1]])]
+            a, b = e[:, 0], e[:, 1]
+            # scatter_add_rows over [a, b]: the same sums in the same order as
+            # np.add.at at a, then at b (bit-identical), much faster
+            ab = np.r_[a, b]
+            self._edge_cache = (edges, len(verts), (a, b, ab))
         d = verts[b] - verts[a]
-        wa = np.ones(len(e)) if weights is None else weights[a]
-        wb = np.ones(len(e)) if weights is None else weights[b]
-        off = np.zeros_like(verts)
-        np.add.at(off, a, wb[:, None] * d)
-        np.add.at(off, b, -wa[:, None] * d)
-        cnt = np.zeros(len(verts))
-        np.add.at(cnt, a, wb)
-        np.add.at(cnt, b, wa)
+        wa = np.ones(len(a)) if weights is None else weights[a]
+        wb = np.ones(len(a)) if weights is None else weights[b]
+        off = scatter_add_rows(len(verts), ab, np.vstack([wb[:, None] * d, -wa[:, None] * d]))
+        cnt = np.bincount(ab, weights=np.r_[wb, wa], minlength=len(verts))
         for arr in (off, cnt):
             arr[self.masters] += arr[self.slaves]
             arr[self.slaves] = arr[self.masters]
@@ -94,9 +128,7 @@ class Periodicity:
         """Area-weighted vertex normals with the fans of each seam pair joined."""
         p0, p1, p2 = verts[tris[:, 0]], verts[tris[:, 1]], verts[tris[:, 2]]
         fn = np.cross(p1 - p0, p2 - p0)
-        vn = np.zeros_like(verts)
-        for k in range(3):
-            np.add.at(vn, tris[:, k], fn)
+        vn = scatter_add_rows(len(verts), tris.T.ravel(), np.tile(fn, (3, 1)))   # = np.add.at per corner
         vn[self.masters] += vn[self.slaves]
         vn[self.slaves] = vn[self.masters]
         return vn / np.maximum(np.linalg.norm(vn, axis=1, keepdims=True), 1e-300)
@@ -120,7 +152,8 @@ class Periodicity:
         """True for edges that run along a seam (both ends masters, or both
         slaves): they close the pieces of a boundary within the cell but are
         no contact line."""
-        m = np.zeros(int(max(edges.max(initial=-1), self.slaves.max(initial=-1))) + 1, dtype=bool)
+        m = np.zeros(int(max(edges.max(initial=-1), self.slaves.max(initial=-1), self.masters.max(initial=-1))) + 1,
+                     dtype=bool)
         s = m.copy()
         m[self.masters] = True
         s[self.slaves] = True

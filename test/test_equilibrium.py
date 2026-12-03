@@ -107,7 +107,7 @@ def test_energy_decreases_monotonically_during_relaxation():
     k = cfg.solver.volume_penalty
     es = []
     for out in relax(v.copy(), t, b, mask, cfg.solver, None, start_iter=0, stop_iter=3000,
-                     V_target=V0, anomaly_cfg=cfg.anomaly):
+                     V_target=V0, defects=cfg.defects):
         i, vv, A, V, _, _ = out
         if i % 10 == 0:
             es.append(M.surface_free_energy(cfg, vv, t, b, A, None, None) + k * (V - V0) ** 2)

@@ -1,0 +1,74 @@
+# Check 2: like 2d_cylinder_roughness.toml, but the substrate is smooth with
+# five hydrophobic line defects along y (stripes at x = 50, 60, ..., 90;
+# 105 deg on the 90 deg wall, half width 2.5) ahead of the ridge. The
+# cylinder drags the ridge 80 units; its front contact line has to cross
+# four of the lines: at each it sticks (Fx grows), until Fx reaches the
+# pinning force gamma_lv (cos 90 - cos 105) W = 22.8, then it slips to the
+# next line (saw-tooth in Fx with period 10).
+#
+#     droplet-view live examples/checks/2d_cylinder_lines.toml
+
+[mesh]
+geometry = "strip"
+strip_width = 100.0
+target_volume = 250000.0
+remesh_local_target_ratio = 1.5   # remeshing: coarser than the droplet's default (speed)
+remesh_contact_len_ratio = 1.0    # near the cylinder
+
+[solver]
+contact_angle_deg = 90.0
+n_iterations = 800000
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [80.0, 0.0, 125.0]
+
+[quasi]
+step = 2.5
+
+[roughness]
+enabled = false
+
+[[defects]]
+shape = "stripe"
+center_xy = [50.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [60.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [70.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [80.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [90.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[viewer]
+curvature_clim = [0.0, 1.0]

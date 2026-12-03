@@ -11,10 +11,11 @@ limitations stated in Part II, the second adds physics, the third improves nume
 
 - **Contact-angle hysteresis, pinning and contact-line dissipation:** replace the pseudo-dynamic lag force
   (@sec-force-theory) by a physical law, e.g. advancing/receding angles and a viscous contact-line friction, so that lateral forces and
-  stick--slip over the anomaly become quantitative. This also needs a physical time scale instead of the learning rate.
+  stick--slip over a defect become quantitative. This also needs a physical time scale instead of the learning rate.
 
-- **General heterogeneous walls:** several discs, stripes, or an arbitrary field $\kappa(x,y)$. The flux construction of @sec-anomaly-theory
-  works for any field with a computable primitive; a general field would need a numerical primitive on a background grid.
+- **General heterogeneous walls:** any number of discs and stripes exist (`[[defects]]`); further shapes (polygons) or an arbitrary field
+  $\kappa(x,y)$ remain. The flux construction of @sec-anomaly-theory works for any field with a computable primitive; a general field would
+  need a numerical primitive on a background grid.
 
 - **Unilateral wetting constraint:** allow wetted vertices to leave the sphere without remeshing (a contact inequality instead of the bilateral projection), so that the contact line can recede smoothly.
 

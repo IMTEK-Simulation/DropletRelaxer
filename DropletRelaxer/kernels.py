@@ -610,7 +610,7 @@ def sphere_wetting_gradient_kernel(angles, colors, idx, n_verts, span, scale):
 
 
 @njit(cache=True, fastmath=False)
-def roughness_wetted_integral_kernel(verts, loop, x0, dx, N, d_grid, F_grid, gx, gw):
+def roughness_wetted_integral_kernel(verts, loop, x0, y0, dx, Nx, Ny, d_grid, F_grid, gx, gw):
     n = len(loop)
     P = np.empty((n, 2), dtype=np.float64)
     for i in range(n):
@@ -637,8 +637,8 @@ def roughness_wetted_integral_kernel(verts, loop, x0, dx, N, d_grid, F_grid, gx,
         e[m, 1] = P[mn, 1] - P[m, 1]
         ua[m] = (P[m, 0] - x0) / dx
         ub[m] = (P[m, 0] + e[m, 0] - x0) / dx
-        va[m] = (P[m, 1] - x0) / dx
-        vb[m] = (P[m, 1] + e[m, 1] - x0) / dx
+        va[m] = (P[m, 1] - y0) / dx
+        vb[m] = (P[m, 1] + e[m, 1] - y0) / dx
 
         lou = ua[m] if ua[m] < ub[m] else ub[m]
         hiu = ub[m] if ua[m] < ub[m] else ua[m]
@@ -674,7 +674,8 @@ def roughness_wetted_integral_kernel(verts, loop, x0, dx, N, d_grid, F_grid, gx,
     wk_start = np.empty(n, dtype=np.float64)
     wk_end = np.empty(n, dtype=np.float64)
     S = np.empty(n_s, dtype=np.float64)
-    u_max = float(N) - 1e-9
+    u_max = float(Nx) - 1e-9
+    v_max = float(Ny) - 1e-9
     outside = False
 
     for m in range(n):
@@ -720,8 +721,8 @@ def roughness_wetted_integral_kernel(verts, loop, x0, dx, N, d_grid, F_grid, gx,
                 Y = ay + s * ey
 
                 u = (X - x0) / dx
-                v = (Y - x0) / dx
-                if u < 0.0 or u > N or v < 0.0 or v > N:
+                v = (Y - y0) / dx
+                if u < 0.0 or u > Nx or v < 0.0 or v > Ny:
                     outside = True
                 if u < 0.0:
                     u = 0.0
@@ -729,8 +730,8 @@ def roughness_wetted_integral_kernel(verts, loop, x0, dx, N, d_grid, F_grid, gx,
                     u = u_max
                 if v < 0.0:
                     v = 0.0
-                elif v > u_max:
-                    v = u_max
+                elif v > v_max:
+                    v = v_max
                 ii = int(np.floor(u))
                 jj = int(np.floor(v))
                 tu = u - ii

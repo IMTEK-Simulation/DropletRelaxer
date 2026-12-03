@@ -9,7 +9,7 @@ values. See @sec-usage-configuration for the file format.
 #| output: asis
 from dataclasses import MISSING, fields
 
-from DropletRelaxer.config import Config, _toml_value, field_docs
+from DropletRelaxer.config import Config, _toml_value, field_docs, group_class
 from DropletViewer.config import ViewerConfig
 
 
@@ -19,8 +19,8 @@ def default(f):
     return f.default_factory()
 
 
-def group(name, cls, intro):
-    print(f"## `[{name}]`\n")
+def group(name, cls, intro, header=None):
+    print(f"## `{header or f'[{name}]'}`\n")
     print(intro + "\n")
     docs = field_docs(cls)
     for f in fields(cls):
@@ -34,8 +34,9 @@ def group(name, cls, intro):
 
 cfg_docs = field_docs(Config)
 for g in fields(Config):
-    cls = type(default(g))
+    cls = group_class(g)
     intro = (cls.__doc__ or "").strip()
-    group(g.name, cls, " ".join(intro.split()) or cfg_docs.get(g.name, ""))
+    group(g.name, cls, " ".join(intro.split()) or cfg_docs.get(g.name, ""),
+          header=f"[[{g.name}]]" if cls is not g.type else None)
 group("viewer", ViewerConfig, " ".join((ViewerConfig.__doc__ or "").split()))
 ```

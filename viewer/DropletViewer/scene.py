@@ -1,6 +1,6 @@
 """
 The 3D scene: the droplet surface coloured by mean curvature, substrate grid,
-roughness/anomaly overlays, the sphere, both contact lines, the info texts and
+roughness/defect overlays, the sphere, both contact lines, the info texts and
 the progress bar, plus the two charts (charts.py). `Scene` bundles all actors
 and shows a Frame (io.frame) -- from the live driver or from a run file.
 """
@@ -61,10 +61,10 @@ def _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg):
 
 
 def make_plotter(verts0, tris, boundary_idx, vis_cfg, strip=None):
-    """`strip`: None for a droplet, or (W, n_images) for the periodic strip
+    """`strip`: None for a droplet, or (W, e) for the periodic strip
     (MeshConfig.geometry = "strip"): the camera then looks at the middle of
-    the cell 0 <= y <= W and frames it with n_images periodic images on
-    each side."""
+    the cell 0 <= y <= W and frames it with e cell widths of periodic
+    copies on each side."""
     # Disable multisampling (MSAA) BEFORE the render window is created.
     # Some GLX setups -- notably a multi-monitor desktop combined into a
     # single X11 screen at an unusual resolution -- offer no multisample
@@ -93,9 +93,9 @@ def make_plotter(verts0, tris, boundary_idx, vis_cfg, strip=None):
     cam_scale = vis_cfg.substrate_size / 3.5
     cy = 0.0
     if strip is not None:
-        W, n_images = strip
+        W, e = strip
         cy = 0.5 * W                                     # middle of the cell
-        cam_scale = max(cam_scale, (2 * n_images + 1) * W / 4.0)
+        cam_scale = max(cam_scale, (2 * e + 1) * W / 4.0)
     plotter.camera_position = [
         (3 * cam_scale, cy - 3 * cam_scale, 3 * cam_scale),
         (0, cy, 1 * cam_scale),
@@ -245,57 +245,159 @@ def replace_mesh(plotter, actor, verts, tris, boundary_idx, vis_cfg):
     return _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg)
 
 
-def make_substrate_mesh(plotter, size, resolution, center_y=0.0, length_y=None):
+def substrate_extent(run, vcfg, strip=None):
+    """(x0, x1, y0, y1) of the substrate drawing (grid, roughness, defects).
+    At least the square of side `vcfg.substrate_size` around the origin; in
+    x it also covers the liquid's start footprint, moved along the whole
+    obstacle path, plus a margin of 0.75 times the start width on each side.
+    In y: the cell and the drawn copies on the periodic strip (`strip` =
+    (W, cells per side)), else the square."""
+    half = 0.5 * vcfg.substrate_size
+    x = run.verts[run.boundary_idx, 0]
+    lo, hi = float(x.min()), float(x.max())
+    ob = run.config.obstacle
+    if ob.enabled:
+        dx = ob.center_end[0] - ob.center_start[0]
+        lo, hi = lo + min(dx, 0.0), hi + max(dx, 0.0)
+    pad = 0.75 * float(x.max() - x.min())
+    x0, x1 = min(-half, lo - pad), max(half, hi + pad)
+    if strip is None:
+        return x0, x1, -half, half
+    W, e = strip
+    return x0, x1, -e * W, (1.0 + e) * W
+
+
+def make_substrate_mesh(plotter, extent, resolution, size):
     """A translucent grid at z=0 representing the substrate: mostly so
     the droplet's motion (e.g. while being dragged by the sphere
     obstacle) is visible against a fixed reference frame, rather than
     only via the small axes triad in the corner. Purely decorative --
-    never updated, since the substrate itself doesn't move. `center_y`,
-    `length_y`: centre and extent in y if they differ from the origin and
-    `size` (the periodic strip shows its cell and the periodic images)."""
+    never updated, since the substrate itself doesn't move. `extent` =
+    (x0, x1, y0, y1) (substrate_extent); `resolution` grid cells per
+    `size` (VisConfig.substrate_size)."""
     # Sits a hair BELOW z=0 so it does not z-fight with the droplet's flat
     # base mesh (which lies exactly on z=0 -- see substrate.py).
-    length_y = size if length_y is None else length_y
-    plane = pv.Plane(center=(0.0, center_y, -1e-3 * size), direction=(0.0, 0.0, 1.0),
-                      i_size=size, j_size=length_y,
-                      i_resolution=resolution, j_resolution=max(1, int(round(resolution * length_y / size))))
+    x0, x1, y0, y1 = extent
+    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), -1e-3 * size), direction=(0.0, 0.0, 1.0),
+                      i_size=x1 - x0, j_size=y1 - y0,
+                      i_resolution=max(1, int(round(resolution * (x1 - x0) / size))),
+                      j_resolution=max(1, int(round(resolution * (y1 - y0) / size))))
     plotter.add_mesh(plane, style="wireframe", color="gray", opacity=0.35, line_width=1)
     plotter.add_mesh(plane, style="surface", color="lightgray", opacity=0.06,
                       lighting=False)
     return plane
 
 
-def make_anomaly_disc(plotter, anomaly_cfg, wall_angle_deg, size):
-    """Translucent disc (+ outline) on the substrate marking the circular
-    wettability anomaly (anomaly.py): blue = more hydrophilic than the
-    surrounding wall, violet = more hydrophobic. Sits a hair ABOVE z = 0 so it
-    is visible through the (translucent) droplet and over its flat base."""
-    cx, cy = anomaly_cfg.center_xy
-    r = anomaly_cfg.radius
+def _clip_polygon(pts, extent):
+    """Sutherland-Hodgman: the part of the convex polygon `pts` (k x 3, z
+    constant) inside the rectangle extent = (x0, x1, y0, y1)."""
+    x0, x1, y0, y1 = extent
+    for axis, bound, keep_below in ((0, x0, False), (0, x1, True), (1, y0, False), (1, y1, True)):
+        out = []
+        n = len(pts)
+        for k in range(n):
+            a, b = pts[k], pts[(k + 1) % n]
+            ina = a[axis] <= bound if keep_below else a[axis] >= bound
+            inb = b[axis] <= bound if keep_below else b[axis] >= bound
+            if ina:
+                out.append(a)
+            if ina != inb:
+                s = (bound - a[axis]) / (b[axis] - a[axis])
+                out.append(a + s * (b - a))
+        pts = np.array(out)
+        if not len(pts):
+            break
+    return pts
+
+
+def _clip_segment(a, b, extent):
+    """Liang-Barsky: the part of the segment a-b inside the rectangle, or None."""
+    x0, x1, y0, y1 = extent
+    d = b - a
+    t0, t1 = 0.0, 1.0
+    for p, q in ((-d[0], a[0] - x0), (d[0], x1 - a[0]), (-d[1], a[1] - y0), (d[1], y1 - a[1])):
+        if p == 0.0:
+            if q < 0.0:
+                return None
+        else:
+            r = q / p
+            if p < 0.0:
+                t0 = max(t0, r)
+            else:
+                t1 = min(t1, r)
+    if t0 >= t1:
+        return None
+    return np.array([a + t0 * d, a + t1 * d])
+
+
+def make_defects(plotter, defects, wall_angle_deg, extent, size):
+    """Translucent patches (+ outlines) on the substrate marking the chemical
+    defects (defects.py): blue = more hydrophilic than the surrounding wall,
+    violet = more hydrophobic. A disc is drawn as a disc, a stripe as a band
+    across the substrate drawing `extent` = (x0, x1, y0, y1) (on the periodic
+    strip it covers the cell and its copies). Sits a hair ABOVE z = 0 so it
+    is visible through the (translucent) liquid and over its flat base."""
     z = 2e-3 * size
-    color = "deepskyblue" if anomaly_cfg.contact_angle_deg < wall_angle_deg else "mediumorchid"
-    disc = pv.Disc(center=(cx, cy, z), inner=0.0, outer=r, normal=(0, 0, 1), r_res=1, c_res=96)
-    plotter.add_mesh(disc, color=color, opacity=0.35, lighting=False)
-    t = np.linspace(0.0, 2 * np.pi, 97)
-    ring = pv.lines_from_points(np.column_stack([cx + r * np.cos(t), cy + r * np.sin(t),
-                                                 np.full_like(t, z)]))
-    plotter.add_mesh(ring, color=color, line_width=2, lighting=False)
-    return disc
+    x0, x1, y0, y1 = extent
+    for d in defects:
+        color = "deepskyblue" if d.contact_angle_deg < wall_angle_deg else "mediumorchid"
+        cx, cy = d.center_xy
+        r = d.radius
+        if d.shape == "disc":
+            patch = pv.Disc(center=(cx, cy, z), inner=0.0, outer=r, normal=(0, 0, 1), r_res=1, c_res=96)
+            t = np.linspace(0.0, 2 * np.pi, 97)
+            outlines = [np.column_stack([cx + r * np.cos(t), cy + r * np.sin(t), np.full_like(t, z)])]
+        else:
+            phi = np.radians(d.angle_deg)
+            u = np.array([np.cos(phi), np.sin(phi), 0.0])          # along the centre line
+            m = np.array([-np.sin(phi), np.cos(phi), 0.0])         # across it
+            # through the point nearest to the middle of the drawing, long
+            # enough to cross it, then cut to it
+            c = np.array([0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.0])
+            p0 = np.array([cx, cy, 0.0])
+            mid = p0 + ((c - p0) @ u) * u + [0.0, 0.0, z]
+            half_len = np.hypot(x1 - x0, y1 - y0)
+            corners = np.array([mid + sa * half_len * u + sb * r * m
+                                for sa, sb in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+            corners = _clip_polygon(corners, extent)
+            if len(corners) < 3:
+                continue
+            patch = pv.PolyData(corners, faces=np.r_[len(corners), np.arange(len(corners))])
+            outlines = []
+            for sb in (-1, 1):
+                seg = _clip_segment(mid - half_len * u + sb * r * m, mid + half_len * u + sb * r * m, extent)
+                if seg is not None:
+                    outlines.append(seg)
+        plotter.add_mesh(patch, color=color, opacity=0.35, lighting=False)
+        for line in outlines:
+            plotter.add_mesh(pv.lines_from_points(line), color=color, line_width=2, lighting=False)
 
 
-def make_roughness_surface(plotter, field, size, opacity=0.75, cmap="coolwarm", resolution=240):
+def make_roughness_surface(plotter, field, extent, size, opacity=0.75, cmap="coolwarm", resolution=240,
+                           strip=None):
     """Colours the substrate by the random wall of roughness.py: the local
     contact angle theta_eff = arccos(kappa_eff(x, y)) in degrees, kappa_eff =
     kappa_Y + delta_kappa (the field the contact line actually feels, incl.
     clipping to [-1, 1]). A plane just above z = 0 (below the anomaly disc),
     side `size` (limited to the field box), with a VERTICAL colorbar on the
-    LEFT edge of the window. Returns the plane mesh."""
-    half = 0.5 * min(float(size), field.L) * 0.999
-    plane = pv.Plane(center=(0.0, 0.0, 1.5e-3 * size), direction=(0.0, 0.0, 1.0),
-                     i_size=2 * half, j_size=2 * half,
-                     i_resolution=resolution, j_resolution=resolution)
+    LEFT edge of the window. Returns the plane mesh. It covers `extent` =
+    (x0, x1, y0, y1) as far as the field box reaches; on the periodic strip
+    (`strip` = (W, cells per side)) the field repeats with the cell in y, so
+    there only x is limited by the box. `resolution`: points along the
+    longer side."""
+    x0, x1, y0, y1 = extent
+    eps = 1e-3 * field.dx
+    x0, x1 = max(x0, field.x0 + eps), min(x1, field.x0 + field.L - eps)
+    if strip is None:
+        y0, y1 = max(y0, field.y0 + eps), min(y1, field.y0 + field.Ly - eps)
+    longest = max(x1 - x0, y1 - y0)
+    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.5e-3 * size), direction=(0.0, 0.0, 1.0),
+                     i_size=x1 - x0, j_size=y1 - y0,
+                     i_resolution=max(1, int(round(resolution * (x1 - x0) / longest))),
+                     j_resolution=max(1, int(round(resolution * (y1 - y0) / longest))))
     p = plane.points
-    kap = np.clip(field.kappa0 + field.delta_kappa(p[:, 0], p[:, 1]), -1.0, 1.0)
+    y = p[:, 1] if strip is None else np.mod(p[:, 1], strip[0])
+    kap = np.clip(field.kappa0 + field.delta_kappa(p[:, 0], y), -1.0, 1.0)
     theta = np.degrees(np.arccos(kap))
     plane.point_data["theta_eff"] = theta
     th0 = math.degrees(math.acos(np.clip(field.kappa0, -1.0, 1.0)))
@@ -395,17 +497,17 @@ def make_obstacle_mesh(plotter, obstacle_cfg, strip=None):
     its points (see update_obstacle_mesh). Returns the PyVista mesh, or
     None if there is no obstacle to show.
 
-    `strip` = (W, n_images) on the periodic strip: the obstacle is then a
-    cylinder along y, drawn closed over the cell and its periodic images
-    (y from -n_images W to (n_images + 1) W); only its x and z follow the
-    path (update_obstacle_mesh gets a centre with y = 0)."""
+    `strip` = (W, e) on the periodic strip: the obstacle is then a
+    cylinder along y, drawn closed over the cell and e cell widths of
+    copies on each side (y from -e W to (1 + e) W); only its x and z follow
+    the path (update_obstacle_mesh gets a centre with y = 0)."""
     if obstacle_cfg is None or not obstacle_cfg.enabled:
         return None
 
     if strip is not None:
-        W, n_images = strip
+        W, e = strip
         cyl = pv.Cylinder(center=(0.0, 0.5 * W, 0.0), direction=(0.0, 1.0, 0.0), radius=obstacle_cfg.radius,
-                          height=(2 * n_images + 1) * W, resolution=48, capping=True)
+                          height=(2 * e + 1) * W, resolution=48, capping=True)
         plotter.add_mesh(cyl, color="steelblue", opacity=0.45, smooth_shading=True,
                          specular=0.6, specular_power=20)
         return cyl
@@ -485,6 +587,51 @@ def update_ring_outline(plotter, current_actor, ring_points, split=False):
                              render_lines_as_tubes=True, lighting=False, render=False)
 
 
+def strip_closure_chains(verts, tris, W):
+    """Periodic strip: the two cross sections of the liquid at the cell
+    boundaries as vertex chains (index arrays from one contact line over
+    the surface to the other), from the mesh's open boundary edges on
+    y = 0 and on y = W (seam masters and slaves lie exactly there)."""
+    e = np.sort(np.concatenate([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]]), axis=1)
+    uniq, count = np.unique(e, axis=0, return_counts=True)
+    open_edges = uniq[count == 1]
+    chains = []
+    for y in (0.0, W):
+        on = verts[:, 1] == y
+        edges = open_edges[on[open_edges].all(axis=1)]
+        if not len(edges):
+            continue
+        nbr = {}
+        for a, b in edges.tolist():
+            nbr.setdefault(a, []).append(b)
+            nbr.setdefault(b, []).append(a)
+        ends = sorted(v for v, n in nbr.items() if len(n) == 1)
+        if len(ends) != 2:
+            continue
+        chain, prev = [ends[0]], None
+        while len(chain) <= len(nbr):
+            nxt = [v for v in nbr[chain[-1]] if v != prev]
+            if not nxt:
+                break
+            prev = chain[-1]
+            chain.append(nxt[0])
+        chains.append(np.array(chain))
+    return chains
+
+
+def strip_closure_meshes(verts, boundary_idx, chains):
+    """(base, caps) for display on the periodic strip: the base is the
+    contact-line ring (both lines joined along the seams) on z = 0, the
+    caps the cross sections at y = 0 and y = W closed along the substrate;
+    triangulated (the polygons need not be convex). Both use all of `verts`
+    as points."""
+    pts = np.asarray(verts, dtype=float)
+    base = pv.PolyData(pts, faces=np.r_[len(boundary_idx), boundary_idx]).triangulate()
+    faces = np.concatenate([np.r_[len(c), c] for c in chains]) if chains else np.zeros(0, dtype=int)
+    caps = pv.PolyData(pts, faces=faces).triangulate() if chains else pv.PolyData(pts)
+    return base, caps
+
+
 def update_obstacle_mesh(sphere_mesh, center, base_points):
     """Moves the sphere obstacle to `center` by translating its
     (cached, origin-centered) `base_points`. No-op if there is no
@@ -507,27 +654,26 @@ class Scene:
             from dataclasses import replace
             self.vcfg = vcfg = replace(vcfg, off_screen=off_screen)
         cfg = run.config
-        self.strip = None             # (W, number of periodic images per side) on the periodic strip
+        self.strip = None             # (W, cell widths of copies per side) on the periodic strip
         if cfg.mesh.geometry == "strip":
-            self.strip = (cfg.mesh.strip_width, max(int(vcfg.strip_images), 0))
+            self.strip = (cfg.mesh.strip_width, max(float(vcfg.strip_images), 0.0))
         plotter, mesh, actor, volume_text = make_plotter(run.verts, run.tris, run.boundary_idx, vcfg, self.strip)
         self.plotter, self.mesh, self.actor, self.volume_text = plotter, mesh, actor, volume_text
         self.image_actors = []
-        self._add_images()
+        self.closure = None           # strip: (base mesh, caps mesh, chains) for display
+        self.closure_actors = []
         self.epoch = 0
         self.n_points = len(run.verts)
+        self._add_closure(run.verts, run.tris, run.boundary_idx)
+        self._add_images()
+        self.extent = substrate_extent(run, vcfg, self.strip)
         if vcfg.show_substrate:
-            if self.strip is None:
-                make_substrate_mesh(plotter, vcfg.substrate_size, vcfg.substrate_grid_resolution)
-            else:
-                W, n_images = self.strip
-                make_substrate_mesh(plotter, vcfg.substrate_size, vcfg.substrate_grid_resolution,
-                                    center_y=0.5 * W, length_y=(2 * n_images + 1) * W)
+            make_substrate_mesh(plotter, self.extent, vcfg.substrate_grid_resolution, vcfg.substrate_size)
         if run.roughness_field is not None and vcfg.show_roughness:
-            make_roughness_surface(plotter, run.roughness_field, vcfg.substrate_size,
-                                   vcfg.roughness_opacity, vcfg.roughness_colormap)
-        if cfg.anomaly.enabled:
-            make_anomaly_disc(plotter, cfg.anomaly, cfg.solver.contact_angle_deg, vcfg.substrate_size)
+            make_roughness_surface(plotter, run.roughness_field, self.extent, vcfg.substrate_size,
+                                   vcfg.roughness_opacity, vcfg.roughness_colormap, strip=self.strip)
+        if cfg.defects:
+            make_defects(plotter, cfg.defects, cfg.solver.contact_angle_deg, self.extent, vcfg.substrate_size)
         self.x_range, self.x_label = chart_axis(cfg, run.total_iters)
         (self.chart, self.line, self.marker,
          self.dchart, self.dline, self.dmarker) = make_energy_chart(plotter, self.x_range, self.x_label)
@@ -549,25 +695,63 @@ class Scene:
         self.bar = None
 
     def _add_images(self):
-        """Periodic strip: translucent copies of the cell at y + k W
-        (k = +-1 .. +-n_images). They share the cell's mapper (data and
-        colouring), so they follow every frame without extra work; only a
-        new mesh (remesh) needs new copies."""
+        """Periodic strip: translucent copies of the cell (and of its display
+        base, strip_closure) at y + k W, k = +-1 .. +-ceil(e), cut to
+        -e W <= y <= (1 + e) W by clipping planes. Each copy has its own
+        mapper (for the clipping planes) on the cell's data, with the cell's
+        colouring, so the copies follow every frame without extra work; only
+        a new mesh (remesh) needs new copies."""
         for a in self.image_actors:
             self.plotter.remove_actor(a, render=False)
         self.image_actors = []
         if self.strip is None:
             return
-        W, n_images = self.strip
-        for k in [k for j in range(1, n_images + 1) for k in (-j, j)]:
-            a = vtk.vtkActor()
-            a.SetMapper(self.actor.GetMapper())
-            a.GetProperty().DeepCopy(self.actor.GetProperty())
-            a.GetProperty().SetOpacity(self.vcfg.strip_image_opacity)
-            a.GetProperty().EdgeVisibilityOff()
-            a.SetPosition(0.0, k * W, 0.0)
-            self.plotter.add_actor(a, reset_camera=False, render=False)
-            self.image_actors.append(a)
+        W, e = self.strip
+        planes = vtk.vtkPlaneCollection()
+        for y, ny in ((-e * W, 1.0), ((1.0 + e) * W, -1.0)):
+            pl = vtk.vtkPlane()
+            pl.SetOrigin(0.0, y, 0.0)
+            pl.SetNormal(0.0, ny, 0.0)
+            planes.AddItem(pl)
+        sources = [self.actor] + self.closure_actors[:1]          # the cell and its base, not the caps
+        n = int(math.ceil(e - 1e-9))
+        for src in sources:
+            for k in [k for j in range(1, n + 1) for k in (-j, j)]:
+                m = src.GetMapper().NewInstance()
+                m.ShallowCopy(src.GetMapper())
+                m.SetInputData(src.GetMapper().GetInput())
+                m.SetClippingPlanes(planes)
+                a = vtk.vtkActor()
+                a.SetMapper(m)
+                a.GetProperty().DeepCopy(src.GetProperty())
+                a.GetProperty().SetOpacity(self.vcfg.strip_image_opacity)
+                a.GetProperty().EdgeVisibilityOff()
+                a.SetPosition(0.0, k * W, 0.0)
+                self.plotter.add_actor(a, reset_camera=False, render=False)
+                self.image_actors.append(a)
+
+    def _add_closure(self, verts, tris, boundary_idx):
+        """Periodic strip with VisConfig.strip_closure: grey base and caps
+        of the liquid (strip_closure_meshes), display only."""
+        for a in self.closure_actors:
+            self.plotter.remove_actor(a, render=False)
+        self.closure, self.closure_actors = None, []
+        if self.strip is None or not self.vcfg.strip_closure:
+            return
+        chains = strip_closure_chains(verts, tris, self.strip[0])
+        base, caps = strip_closure_meshes(verts, boundary_idx, chains)
+        self.closure = (base, caps, chains)
+        for m in (base, caps):
+            self.closure_actors.append(self.plotter.add_mesh(m, color="lightgray", show_edges=False,
+                                                             reset_camera=False, render=False))
+
+    def _update_closure(self, verts, boundary_idx):
+        if self.closure is None:
+            return
+        base, caps, chains = self.closure
+        new_base, new_caps = strip_closure_meshes(verts, boundary_idx, chains)
+        base.copy_from(new_base)
+        caps.copy_from(new_caps)
 
     @property
     def off_screen(self):
@@ -589,11 +773,13 @@ class Scene:
             # actor (see replace_mesh).
             self.mesh, self.actor = replace_mesh(self.plotter, self.actor, verts, tris, boundary_idx, self.vcfg)
             self.epoch, self.n_points = epoch, len(verts)
+            self._add_closure(verts, tris, boundary_idx)
             self._add_images()
             if curvature is not None:
                 self.mesh["curvature"] = curvature
         else:
             update_mesh(self.mesh, verts, tris, boundary_idx, curvature=curvature)
+            self._update_closure(verts, boundary_idx)
 
     def _obstacle_pos(self, center):
         """Where to put the obstacle mesh: the cylinder of the strip is built

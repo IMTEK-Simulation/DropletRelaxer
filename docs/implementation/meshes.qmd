@@ -9,7 +9,7 @@ The start height `start_height` fixes the initial volume.
 **Scaling.** The mesh is scaled uniformly so that its volume equals `target_volume`
 (scale factor $s$). Quantities with the dimension of a length or of an energy per length are scaled with it:
 the volume penalty by $s^{-4}$, the snap distance, capture radius and substrate size by $s$, and the colour limits of the curvature by $1/s$.
-Sphere path points and anomaly lengths are *not* scaled; they are given in the physical units of the scaled mesh.
+Sphere path points and defect lengths are *not* scaled; they are given in the physical units of the scaled mesh.
 
 **Degrees of freedom.** The contact-line (ring) vertices keep $z=0$: the $z$-component of their gradient is set to zero before the step and the coordinate is reset to $0$ afterwards (`mesh.build_dof_mask`).
 Their $x,y$ components are free. This is the discrete form of the mixed boundary condition of @sec-contact-line

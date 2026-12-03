@@ -193,15 +193,115 @@ to it.
 `examples/strip_cylinder.toml` dips a cylinder of radius 20 into the default
 ridge and drags it 30 units sideways in quasi-static steps.
 
-**Not yet available with the strip** (refused when the scenario is loaded):
-remeshing, the wettability anomaly and roughness. A restart takes the seam
-pairs from the start mesh, which is possible because the strip is not
-remeshed.
+## Defects on the strip {#sec-strip-defects}
+
+Chemical defects (@sec-anomaly-theory) work on the strip if they repeat
+with the cell: stripes along $y$ (`shape = "stripe"`, `angle_deg = 90`),
+for example a missing row of particles; anything else is refused when the
+scenario is loaded. Their field $\mathbf P = F(d)\,\mathbf m$ points along
+$x$, so nothing flows through the two seam segments of the contact-line
+polygon, and the polygon integral is the integral over the wetted part of
+the cell. Several stripes add up.
+
+Checked (`test/test_defects.py`): a ridge next to a hydrophilic stripe
+($30^\circ$ on a $90^\circ$ wall) moves over it until the stripe is wetted
+completely; then the contact line sits just beyond the stripe's outer edge,
+the cross section is again the $90^\circ$ arc, and the defect term equals
+$-\gamma_{lv}\cos 30^\circ\,W\,2r$ to $2\cdot10^{-7}$.
+
+**Pinning at a stripe.** `examples/strip_defect.toml` drags a ridge with the
+cylinder across a hydrophobic stripe ($120^\circ$ on a $90^\circ$ wall, half
+width $6$, $W=100$) in quasi-static steps. The leading contact line first
+sticks at the stripe's edge while the cylinder moves on: the ridge is
+stretched and the drag force grows linearly. Then the line slides over the
+stripe at a constant force, and finally the ridge slips over the stripe and
+straddles it, force-free again (the energy is then higher by the covered
+stripe, $\gamma_{lv}\,\Delta\kappa\,W\,2r = 528$; measured $522$). The sliding
+force is the pinning force of a straight contact line of length $W$ on a
+wettability step,
+$$
+F_x = -\gamma_{lv}\,(\cos\theta_0-\cos\theta_d)\,W,
+$$ {#eq-stripe-pinning}
+here $0.88\cdot0.5\cdot100 = 44.0$; measured $44.05$. (Without contact-angle
+hysteresis this energy step is the only source of pinning; see @sec-anomaly-theory.)
+
+**Several lines.** `examples/checks/2d_cylinder_lines.toml` puts five such
+stripes ($105^\circ$, half width $2.5$) $10$ apart ahead of the ridge and
+drags it $80$ units. The front contact line crosses four of them; $F_x$ is
+a saw-tooth with period $10$ whose maxima are the pinning force
+@eq-stripe-pinning, $0.88\cdot0.259\cdot100 = 22.78$ (measured $22.79$).
+`examples/checks/` also holds the 3D counterpart with the sphere and both
+setups on random chemical roughness, as quick checks by eye.
+
+## Roughness on the strip
+
+The random roughness field (`[roughness]`) is generated on an FFT grid
+whose $y$-length is exactly the cell width $W$ (square cells, `box_size` is
+its extent in $x$), so it is periodic with the cell and the contact lines
+vary along $y$. Its contact-line flux uses $\oint F\,\mathrm{d}y$, to which
+the seam segments of the ring contribute nothing.
+
+## Remeshing on the strip {#sec-strip-remeshing}
+
+The strip is remeshed with the droplet's local scheme (@sec-remeshing):
+the same triggers, Rivara refinement to `remesh_local_target_ratio` and,
+near the obstacle, `remesh_contact_len_ratio` times the start mean edge
+length, and edge collapses. The zone around the obstacle is measured from
+the cylinder's axis ($x$ and $z$) instead of from the sphere's centre.
+Without it a dragged cylinder loses its wetted patch: the liquid lags
+behind, rows of vertices leave the patch at its front, none join at its
+rear, and a single row of long triangles spans the patch with chords deep
+inside the cylinder.
+
+Three additions keep the cell periodic (`strip_remesh.py`):
+
+- **Paired seam splits.** In the cell mesh a seam edge is a boundary edge,
+  so Rivara may bisect it on one seam only. Afterwards every seam vertex
+  without a partner gets one: its twin edge on the other seam is bisected
+  at the same point (`pair_seams`). The seam vertices between two old pairs
+  all lie on the old straight edge and are matched by their position along
+  it. Bisections are planar, so area and volume do not change.
+- **Collapses at the seams, in pairs** (`collapse_seam`). The droplet's
+  edge collapse never touches a seam vertex. After it, a short seam edge
+  is collapsed together with its twin on the other seam (both merge at
+  their midpoint, which stays on its seam), and an interior vertex close
+  to a seam vertex is merged into it (the seam vertex stays put). The
+  contact-line vertices are never removed, and the contact-collapse
+  trigger ignores edges that touch them. Without this the seams only gained
+  vertices: every refinement added pairs and the solver then pulled
+  interior vertices against them, which gave edges of $10^{-7}$ start
+  lengths, a contact collapse at almost every check, and steps that did
+  not converge.
+- **Periodic smoothing** after a remesh (`Periodicity.tangential_smooth_step`).
+
+New vertices of a refinement that lie inside the cylinder (midpoints of
+chords of the wetted patch) are put onto its surface. Only
+`remesh_split_mode = "local"` is available on the strip.
+
+The seam pairs are read off the mesh after every remesh and on a restart
+(`Periodicity.from_mesh`): the seam vertices end the open boundary edges
+that are no contact-line edges, masters lie exactly on $y=0$, slaves
+exactly on $y=W$, and a pair has bit-identical $x$ and $z$ (`sync`).
+Sorted by master index, they equal the start mesh's pairs, so the run file
+needs no extra data, and a restart from a remeshed checkpoint reproduces
+the uninterrupted run bit for bit.
 
 ## Display
 
 The viewer draws the two contact lines as open lines, centres the camera
-and the substrate grid on the cell, and draws `strip_images` translucent
-periodic copies on each side (`[viewer]` table). The copies share the
-cell's mesh and follow every frame. The cylinder is drawn closed over the
-cell and its copies, its contact lines without the seam edges.
+on the cell, and draws `strip_images` cell widths of translucent periodic
+copies on each side (`[viewer]` table; default $0.5$: the copies are cut by
+clipping planes at $y=-W/2$ and $y=3W/2$). The copies use the cell's mesh
+and follow every frame. The cylinder is drawn closed over the cell and its
+copies, its contact lines without the seam edges. With `strip_closure`
+the liquid is closed for display only: a grey base on the substrate (the
+ring of both contact lines and the seam segments, triangulated; also under
+the copies) and grey cross sections at $y=0$ and $y=W$ (the open boundary
+chains of the mesh on the seams, closed along the substrate). The
+computation has no base mesh on the strip (its Young term comes from the contact lines).
+
+In x the substrate grid, the roughness colouring and the defect bands
+cover the liquid's start footprint moved along the whole obstacle path,
+plus a margin of $0.75$ start widths on each side (at least
+`substrate_size`); this holds for the droplet too. Only the roughness has
+a bound in the computation: its field box `roughness.box_size`.

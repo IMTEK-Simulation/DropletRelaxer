@@ -90,10 +90,11 @@ def test_strip_scene_shows_the_cell_and_its_periodic_images():
     win = LiveWindow(ViewerConfig(off_screen=True, strip_images=2))
     Driver(driver_cfg(n_iterations=100), sinks=[win]).run()
     sc = win.scene
-    assert sc.strip == (100.0, 2) and len(sc.image_actors) == 4
-    assert sorted(a.GetPosition()[1] for a in sc.image_actors) == [-200.0, -100.0, 100.0, 200.0]
-    for a in sc.image_actors:
-        assert a.GetMapper().GetInput() is sc.actor.GetMapper().GetInput()   # shares the cell's mesh
+    assert sc.strip == (100.0, 2) and len(sc.image_actors) == 8           # the cell and its base, 4 copies each
+    cell = [a for a in sc.image_actors if a.GetMapper().GetInput() is sc.actor.GetMapper().GetInput()]
+    assert sorted(a.GetPosition()[1] for a in cell) == [-200.0, -100.0, 100.0, 200.0]   # share the cell's mesh
+    base = sc.closure[0]
+    assert sum(a.GetMapper().GetInput() is base for a in sc.image_actors) == 4
     ring = sc.ring_actor.GetMapper().GetInput()
     assert ring.GetNumberOfLines() == 2                  # the two contact lines, not a closed ring
     assert win.frames[-1].com_offset_xy[1] == 0.0
@@ -117,15 +118,55 @@ def test_strip_scene_draws_the_cylinder_and_its_contact_lines():
     win = LiveWindow(ViewerConfig(off_screen=True, strip_images=1))
     Driver(cfg, sinks=[win]).run()
     from DropletViewer.scene import Scene
-    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_images=1))
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
     f = win.frames[-1]
     sc.show_frame(f)
-    b = sc.obstacle_mesh.bounds                                     # a cylinder over cell and images
-    assert b[2] == pytest.approx(-100.0) and b[3] == pytest.approx(200.0)
+    b = sc.obstacle_mesh.bounds                     # a cylinder over the cell and half a cell on each side
+    assert b[2] == pytest.approx(-50.0) and b[3] == pytest.approx(150.0)
     assert (b[0] + b[1]) / 2 == pytest.approx(f.sphere_center[0], abs=1e-6)
     lines = sc.wetting_actor.GetMapper().GetInput()
     n_seam = np.sum(np.all(f.verts[f.wetted_loop.reshape(-1, 2), 1] == 0.0, axis=1)
                     | np.all(f.verts[f.wetted_loop.reshape(-1, 2), 1] == 100.0, axis=1))
     assert lines.GetNumberOfLines() == len(f.wetted_loop) // 2 - n_seam > 0
     assert sc.plotter.screenshot(return_img=True).std() > 0
+    sc.plotter.close()
+
+
+def test_strip_scene_cuts_half_copies_and_closes_the_liquid():
+    """Default strip_images = 0.5: one copy per side, clipped to
+    -W/2 <= y <= 3W/2; grey base and caps at y = 0 and y = W follow the frames;
+    the substrate covers the obstacle path with a margin."""
+    from test_strip_cylinder import _strip_cfg
+    from DropletViewer.scene import Scene
+
+    cfg = _strip_cfg(center_end=(30.0, 0.0, 40.0))
+    cfg.mesh.strip_n_across = 12
+    cfg.solver.n_iterations = 200
+    cfg.output.every = 100
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(cfg, sinks=[win]).run()
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    f = win.frames[-1]
+    sc.show_frame(f)
+    assert sc.strip == (100.0, 0.5) and len(sc.image_actors) == 4          # cell and base, one copy per side
+    for a in sc.image_actors:
+        planes = a.GetMapper().GetClippingPlanes()
+        assert planes.GetNumberOfItems() == 2
+        ys = sorted(planes.GetItem(k).GetOrigin()[1] for k in range(2))
+        assert ys == [-50.0, 150.0]
+    base, caps, chains = sc.closure
+    assert len(chains) == 2
+    for c, y in zip(chains, (0.0, 100.0)):
+        assert np.all(f.verts[c, 1] == y) and f.verts[c[0], 2] == 0.0 and f.verts[c[-1], 2] == 0.0
+    assert np.array_equal(base.points, f.verts)                              # follows the frame
+    assert base.n_cells == len(f.boundary_idx) - 2 and caps.n_cells == sum(len(c) - 2 for c in chains)
+    assert np.allclose(base.points[base.faces.reshape(-1, 4)[:, 1:].ravel(), 2], 0.0)
+    x0, x1, y0, y1 = sc.extent
+    ring_x = f.verts[f.boundary_idx, 0]
+    assert (y0, y1) == (-50.0, 150.0)
+    assert x0 < ring_x.min() and x1 > win.run.verts[win.run.boundary_idx, 0].max() + 30.0
+    assert sc.plotter.screenshot(return_img=True).std() > 0
+    sc.plotter.close()
+    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_closure=False))
+    assert sc.closure is None and len(sc.image_actors) == 2
     sc.plotter.close()

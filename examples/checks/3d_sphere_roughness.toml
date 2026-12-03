@@ -1,0 +1,23 @@
+# Check 3: the 3D counterpart of 2d_cylinder_roughness.toml: the default
+# droplet (volume 130000, about 40 high at 90 deg) and sphere (radius 100,
+# centre at z = 125) on the random chemically rough substrate, dragged 50
+# units in x in quasi-static steps (larger steps than the default 0.1, so the
+# run takes minutes, not hours). With local remeshing.
+#
+#     droplet-view live examples/checks/3d_sphere_roughness.toml
+
+[solver]
+contact_angle_deg = 90.0
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [50.0, 0.0, 125.0]
+
+[quasi]
+step = 1.0
+
+[roughness]
+enabled = true
+mode = "chemical"
+rms_kappa = 0.2

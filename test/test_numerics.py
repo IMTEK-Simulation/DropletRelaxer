@@ -216,7 +216,7 @@ def test_moving_wetting_sphere_matches_at_every_yield(monkeypatch):
                 raise AssertionError(f"iteration {expected[0]}: {field} differs") from err
 
 
-@pytest.mark.parametrize("case", ["sessile", "wetting-sphere", "anomaly", "roughness"])
+@pytest.mark.parametrize("case", ["sessile", "wetting-sphere", "defects", "roughness"])
 def test_native_kernels_flag_is_bit_identical(case, monkeypatch):
     from DropletRelaxer import _fast
     from DropletRelaxer.driver import Driver
@@ -233,11 +233,11 @@ def test_native_kernels_flag_is_bit_identical(case, monkeypatch):
             cfg.obstacle.center_end = cfg.obstacle.center_start
             cfg.obstacle.wetting_contact_angle_deg = 120.0
             cfg.output.every = 10
-        elif case == "anomaly":
-            cfg.anomaly.enabled = True
-            cfg.anomaly.contact_angle_deg = 75.0
-            cfg.anomaly.radius = 40.0
-            cfg.anomaly.center_xy = (15.0, -4.0)
+        elif case == "defects":
+            from DropletRelaxer.config import DefectConfig
+            cfg.defects = [DefectConfig(shape="disc", contact_angle_deg=75.0, radius=40.0, center_xy=(15.0, -4.0)),
+                           DefectConfig(shape="stripe", contact_angle_deg=150.0, radius=6.0, center_xy=(-20.0, 0.0),
+                                        angle_deg=80.0)]
         elif case == "roughness":
             cfg.roughness.enabled = True
             cfg.roughness.mode = "chemical"

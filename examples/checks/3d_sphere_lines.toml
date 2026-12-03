@@ -1,0 +1,62 @@
+# Check 4: the 3D counterpart of 2d_cylinder_lines.toml: the default droplet
+# and sphere on a smooth substrate with five hydrophobic line defects along y
+# (stripes at x = 50, 60, ..., 90; 105 deg, half width 2.5) ahead of the
+# droplet. Dragged 80 units, its front contact line crosses four of them
+# (Fx saw-tooth; the pinning force is smaller than in 2D since the round
+# contact line meets a line defect only along part of its width).
+#
+#     droplet-view live examples/checks/3d_sphere_lines.toml
+
+[solver]
+contact_angle_deg = 90.0
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [80.0, 0.0, 125.0]
+
+[quasi]
+step = 1.0
+
+[roughness]
+enabled = false
+
+[[defects]]
+shape = "stripe"
+center_xy = [50.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [60.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [70.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [80.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
+
+[[defects]]
+shape = "stripe"
+center_xy = [90.0, 0.0]
+angle_deg = 90.0
+radius = 2.5
+transition_fraction = 1.0
+contact_angle_deg = 105.0
