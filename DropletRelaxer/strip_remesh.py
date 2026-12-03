@@ -44,12 +44,12 @@ def long_edges_near_axis(verts, tris, center, radius, max_len):
 def short_edges_near_axis(verts, tris, center, radius, min_len, keep=None):
     """Like mesh.short_edges_near, the zone measured from the cylinder axis.
     `keep` (bool per vertex, optional): vertices `collapse` never removes
-    (contact lines, seams); edges between two of them are ignored, since
-    a collapse could not remove them anyway and the trigger would fire for
-    nothing again and again."""
+    (the contact lines); edges touching one are ignored, since a collapse
+    could not remove them and the trigger would fire for nothing again and
+    again."""
     e = np.vstack([tris[:, [0, 1]], tris[:, [1, 2]], tris[:, [2, 0]]])
     if keep is not None:
-        e = e[~(keep[e[:, 0]] & keep[e[:, 1]])]
+        e = e[~(keep[e[:, 0]] | keep[e[:, 1]])]
     a, b = verts[e[:, 0]], verts[e[:, 1]]
     near = _axis_distance(0.5 * (a + b), center) < radius
     return bool(np.any(np.linalg.norm(a - b, axis=1)[near] < min_len))
@@ -185,7 +185,147 @@ def collapse(verts, tris, boundary_idx, periodic, min_len, center=None, zone_rad
         ring, seam = keep[:n_ring], keep[n_ring:n_ring + len(seam)]
         zone = np.zeros(len(verts), dtype=bool) if center is None else _axis_distance(verts, center) < zone_radius
     new = Periodicity.from_mesh(verts, tris, ring, periodic.width)
-    return verts, tris, ring, new
+    # then the edges at the seams
+    return collapse_seam(verts, tris, ring, new, min_len, center=center, zone_radius=zone_radius,
+                         zone_min_len=zone_min_len)
+
+
+def collapse_seam(verts, tris, boundary_idx, periodic, min_len, center=None, zone_radius=0.0, zone_min_len=None):
+    """The collapses at the seams that mesh.collapse_short_edges cannot do
+    (it never touches a seam vertex), so the seams do not keep gaining
+    vertices with every refinement:
+
+      - a seam edge and its twin on the other seam together: both merge at
+        their (common) midpoint, which stays on its seam;
+      - an edge from a seam vertex to an interior vertex: the interior vertex
+        merges into the seam vertex, which stays where it is.
+
+    The contact-line vertices are never removed. An edge is a candidate when
+    it is shorter than `min_len`, or `zone_min_len` within `zone_radius` of
+    the cylinder axis through `center`. Same safety rules as
+    collapse_short_edges: link condition, no flipped or degenerate
+    triangle, every vertex touched by a collapse is frozen for the rest of
+    the pass. Returns (verts, tris, boundary_idx, Periodicity)."""
+    P = np.array(verts, dtype=float)
+    T = np.array(tris, dtype=np.int64)
+    n = len(P)
+    ring = np.zeros(n, dtype=bool)
+    ring[np.asarray(boundary_idx, dtype=np.int64)] = True
+    partner = {int(m): int(s) for m, s in zip(periodic.masters, periodic.slaves)}
+    seam = np.zeros(n, dtype=bool)
+    seam[periodic.masters] = seam[periodic.slaves] = True
+    vt = [set() for _ in range(n)]
+    for ti, t in enumerate(T.tolist()):
+        for v in t:
+            vt[v].add(ti)
+    dead_t = np.zeros(len(T), dtype=bool)
+    dead_v = np.zeros(n, dtype=bool)
+
+    def limit(a, b):
+        if center is not None and zone_min_len is not None and \
+                _axis_distance(0.5 * (P[a] + P[b]), center) < zone_radius:
+            return zone_min_len
+        return min_len
+
+    def nbrs(v):
+        return {int(x) for ti in vt[v] for x in T[ti]} - {v}
+
+    def shared(a, b):
+        return sorted(vt[a] & vt[b])
+
+    def flips(remap, moves, skip):
+        """True if moving `moves` (vertex -> position) and renaming `remap`
+        (vertex -> vertex) degenerates or flips a remaining triangle."""
+        touched = set()
+        for v in list(remap) + list(moves):
+            touched |= vt[v]
+        for ti in touched - set(skip):
+            t = T[ti]
+            t2 = [remap.get(int(x), int(x)) for x in t]
+            if len(set(t2)) < 3:
+                return True
+            p_old = P[t]
+            p_new = np.array([moves.get(y, P[y]) for y in t2])
+            n0 = np.cross(p_old[1] - p_old[0], p_old[2] - p_old[0])
+            n1 = np.cross(p_new[1] - p_new[0], p_new[2] - p_new[0])
+            if float(n0 @ n1) <= 0.0:
+                return True
+        return False
+
+    def commit(remap, moves, kill):
+        for ti in kill:
+            dead_t[ti] = True
+            for v in T[ti]:
+                vt[int(v)].discard(ti)
+        for v, p in moves.items():
+            P[v] = p
+        for old, new in remap.items():
+            for ti in list(vt[old]):
+                T[ti][T[ti] == old] = new
+                vt[new].add(ti)
+            vt[old] = set()
+            dead_v[old] = True
+
+    e = np.sort(np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]]), axis=1)
+    e = np.unique(e, axis=0)
+    cand = []
+    for a, b in e.tolist():
+        if ring[a] or ring[b] or not (seam[a] or seam[b]):
+            continue
+        L = float(np.linalg.norm(P[a] - P[b]))
+        if seam[a] and seam[b]:
+            if a in partner and b in partner and L < limit(a, b):     # master edge (twin handled with it)
+                cand.append((L, a, b))
+        elif L < limit(a, b):
+            cand.append((L, a, b))
+    cand.sort()
+    frozen = set()
+    for _, a, b in cand:
+        if a in frozen or b in frozen or dead_v[a] or dead_v[b]:
+            continue
+        if seam[a] and seam[b]:
+            sa, sb = partner[a], partner[b]
+            if sa in frozen or sb in frozen:
+                continue
+            tm, ts = shared(a, b), shared(sa, sb)
+            if len(tm) != 1 or len(ts) != 1:
+                continue
+            apex_m = {int(x) for x in T[tm[0]]} - {a, b}
+            apex_s = {int(x) for x in T[ts[0]]} - {sa, sb}
+            if (nbrs(a) & nbrs(b)) != apex_m or (nbrs(sa) & nbrs(sb)) != apex_s:
+                continue
+            mid = 0.5 * (P[a] + P[b])
+            mid[1] = 0.0
+            moves = {a: mid, sa: mid + periodic.shift}
+            remap = {b: a, sb: sa}
+            if flips(remap, moves, tm + ts):
+                continue
+            commit(remap, moves, tm + ts)
+            frozen |= {a, b, sa, sb} | apex_m | apex_s | nbrs(a) | nbrs(sa)
+        else:
+            s, v = (a, b) if seam[a] else (b, a)
+            adj = shared(s, v)
+            if len(adj) != 2:
+                continue
+            apexes = {int(x) for ti in adj for x in T[ti]} - {s, v}
+            if (nbrs(s) & nbrs(v)) != apexes:
+                continue
+            remap = {v: s}
+            if flips(remap, {}, adj):
+                continue
+            commit(remap, {}, adj)
+            frozen |= {s, v} | apexes | nbrs(s)
+            if s in partner:
+                frozen.add(partner[s])
+            else:
+                frozen |= {m for m, sl in partner.items() if sl == s}
+    if not dead_v.any():
+        return np.array(verts, dtype=float), np.array(tris), np.asarray(boundary_idx), periodic
+    new_index = np.cumsum(~dead_v) - 1
+    T = new_index[T[~dead_t]]
+    P = P[~dead_v]
+    ring_idx = new_index[np.asarray(boundary_idx, dtype=np.int64)]
+    return P, T, ring_idx, Periodicity.from_mesh(P, T, ring_idx, periodic.width)
 
 
 def smooth(verts, tris, boundary_idx, periodic, strength=0.3):

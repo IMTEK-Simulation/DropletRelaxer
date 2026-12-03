@@ -77,11 +77,11 @@ def test_refinement_keeps_the_strip_periodic_and_the_shape():
     assert_periodic_mesh(v2, t2, b2, q)
     assert area_and_grad(v2, t2)[0] == pytest.approx(A0, rel=1e-12)
     assert volume_zflux_and_grad(v2, t2)[0] == pytest.approx(V0, rel=1e-12)
-    # collapse back: seams and contact lines stay as they are
+    # collapse back: the contact lines stay as they are, the seams lose pairs (both sides together)
     v3, t3, b3, r = strip_remesh.collapse(v2, t2, b2, q, 0.9 * L)
     assert len(t3) < len(t2)
     assert_periodic_mesh(v3, t3, b3, r)
-    assert len(r.masters) == len(q.masters) and np.array_equal(v3[b3], v2[b2])
+    assert len(r.masters) < len(q.masters) and np.array_equal(v3[b3], v2[b2])
     # inside the zone only below zone_min_len
     v4, t4, b4, r4 = strip_remesh.collapse(v2, t2, b2, q, 0.9 * L, center=c, zone_radius=0.8 * hw)
     assert len(t3) < len(t4) < len(t2)
@@ -138,3 +138,35 @@ def test_driver_remeshes_the_strip_under_the_dragged_cylinder_and_restarts(tmp_p
     assert len(ck["verts"]) != len(rec.frames[0].verts)          # the checkpoint mesh is a remeshed one
     res = Driver(cfg_file, sinks=[H5Writer(path, append=True)], restart=ck).run()
     assert np.array_equal(res["verts"], full["verts"]) and res["energy"] == full["energy"]
+
+
+def test_seam_collapse_merges_pairs_and_pulls_in_near_vertices():
+    v, t, b, p = start()
+    L = np.linalg.norm(v[t[:, 1]] - v[t[:, 0]], axis=1).mean()
+    v2, t2, b2, q = strip_remesh.refine(v, t, b, p, 0.5 * L, None, 0.0, None)
+    n_pairs = len(q.masters)
+    # an interior vertex next to the seam: moved to within 1e-3 L of a seam vertex
+    seam = np.zeros(len(v2), dtype=bool)
+    seam[np.r_[q.masters, q.slaves]] = True
+    ring = np.zeros(len(v2), dtype=bool)
+    ring[b2] = True
+    e = np.sort(np.concatenate([t2[:, [0, 1]], t2[:, [1, 2]], t2[:, [2, 0]]]), axis=1)
+    e = e[seam[e[:, 0]] ^ seam[e[:, 1]]]
+    e = e[~(ring[e[:, 0]] | ring[e[:, 1]])]
+    found = False
+    for x, y in e[:40]:
+        # some interior vertices cannot be merged into the seam (it would flatten a triangle
+        # with two other seam vertices); take the first one that can
+        s, w = (x, y) if seam[x] else (y, x)
+        vv = v2.copy()
+        vv[w] = vv[s] + 1e-3 * (vv[w] - vv[s])
+        v3, t3, b3, r = strip_remesh.collapse_seam(vv, t2, b2, q, 0.6 * L)
+        if not np.any(np.all(v3 == vv[w], axis=1)):
+            found = True
+            break
+    assert found
+    assert_periodic_mesh(v3, t3, b3, r)
+    assert len(r.masters) < n_pairs                          # seam edges merged, on both seams
+    assert np.array_equal(v3[b3], v2[b2])                    # contact lines untouched
+    V2, V3 = volume_zflux_and_grad(v2, t2)[0], volume_zflux_and_grad(v3, t3)[0]
+    assert V3 == pytest.approx(V2, rel=2e-2)

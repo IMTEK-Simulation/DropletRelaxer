@@ -12,7 +12,8 @@
 geometry = "strip"
 strip_width = 100.0
 target_volume = 250000.0
-remesh_enabled = false
+remesh_local_target_ratio = 1.5   # remeshing: coarser than the droplet's default (speed)
+remesh_contact_len_ratio = 1.0    # near the cylinder
 
 [solver]
 contact_angle_deg = 90.0

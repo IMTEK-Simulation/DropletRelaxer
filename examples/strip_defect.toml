@@ -17,7 +17,6 @@
 geometry = "strip"
 strip_width = 100.0
 target_volume = 130000.0
-remesh_enabled = false     # not yet available for the strip
 
 [solver]
 contact_angle_deg = 90.0

@@ -261,10 +261,17 @@ Three additions keep the cell periodic (`strip_remesh.py`):
   at the same point (`pair_seams`). The seam vertices between two old pairs
   all lie on the old straight edge and are matched by their position along
   it. Bisections are planar, so area and volume do not change.
-- **Collapses keep the seams.** Like the contact lines, seam vertices are
-  never removed; the seams only gain vertices, in pairs. The
-  contact-collapse trigger ignores edges between two such vertices (a
-  collapse could not remove them).
+- **Collapses at the seams, in pairs** (`collapse_seam`). The droplet's
+  edge collapse never touches a seam vertex. After it, a short seam edge
+  is collapsed together with its twin on the other seam (both merge at
+  their midpoint, which stays on its seam), and an interior vertex close
+  to a seam vertex is merged into it (the seam vertex stays put). The
+  contact-line vertices are never removed, and the contact-collapse
+  trigger ignores edges that touch them. Without this the seams only gained
+  vertices: every refinement added pairs and the solver then pulled
+  interior vertices against them, which gave edges of $10^{-7}$ start
+  lengths, a contact collapse at almost every check, and steps that did
+  not converge.
 - **Periodic smoothing** after a remesh (`Periodicity.tangential_smooth_step`).
 
 New vertices of a refinement that lie inside the cylinder (midpoints of

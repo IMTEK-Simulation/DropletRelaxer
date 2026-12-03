@@ -170,7 +170,7 @@ class Driver:
             short_near = short_edges_near
         else:
             keep = np.zeros(len(verts), dtype=bool)
-            keep[np.r_[boundary_idx, self.periodic.masters, self.periodic.slaves]] = True
+            keep[boundary_idx] = True
 
             def short_near(*args):
                 return strip_remesh.short_edges_near_axis(*args, keep=keep)

@@ -13,7 +13,6 @@
 geometry = "strip"
 strip_width = 100.0        # cell width = cylinder length shown per cell
 target_volume = 130000.0   # liquid per cell: ridge half width ~29 at 90 deg
-remesh_enabled = false     # not yet available for the strip
 
 [solver]
 contact_angle_deg = 90.0   # on the substrate

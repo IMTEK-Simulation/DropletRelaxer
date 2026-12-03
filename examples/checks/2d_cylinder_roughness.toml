@@ -13,7 +13,8 @@
 geometry = "strip"
 strip_width = 100.0
 target_volume = 250000.0   # per cell: ridge height ~40 at 90 deg
-remesh_enabled = false     # not yet available for the strip
+remesh_local_target_ratio = 1.5   # remeshing: coarser than the droplet's default (speed)
+remesh_contact_len_ratio = 1.0    # near the cylinder
 
 [solver]
 contact_angle_deg = 90.0
