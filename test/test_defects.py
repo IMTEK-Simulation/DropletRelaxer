@@ -16,6 +16,19 @@ def _polygon(n=60, seed=1):
     return np.column_stack([rad * np.cos(ang), rad * np.sin(ang), np.zeros(n)])
 
 
+def _inside(poly, X, Y):
+    """Even-odd point-in-polygon test (ray along +x), vectorized over the grid."""
+    inside = np.zeros(X.shape, dtype=bool)
+    x0, y0 = poly[:, 0], poly[:, 1]
+    x1, y1 = np.roll(x0, -1), np.roll(y0, -1)
+    for a, b, c, d in zip(x0, y0, x1, y1):
+        crosses = (b > Y) != (d > Y)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            xc = a + (Y - b) * (c - a) / (d - b)
+        inside ^= crosses & (X < xc)
+    return inside
+
+
 def test_stripe_through_a_rectangle_is_exact():
     rect = np.array([[-10, 0, 0], [10, 0, 0], [10, 7, 0], [-10, 7, 0]], float)
     for ring in (np.arange(4), np.arange(4)[::-1]):                        # either orientation
@@ -29,8 +42,7 @@ def test_stripe_integral_against_brute_force(angle):
     I, _ = stripe_integral_and_grad(poly, np.arange(len(poly)), (1.0, -2.0), angle, 2.5, 0.4)
     xs = np.linspace(-11, 11, 1201)
     X, Y = np.meshgrid(xs, xs)
-    from matplotlib.path import Path
-    inside = Path(poly[:, :2]).contains_points(np.column_stack([X.ravel(), Y.ravel()])).reshape(X.shape)
+    inside = _inside(poly, X, Y)
     phi = np.radians(angle)
     dist = -(X - 1.0) * np.sin(phi) + (Y + 2.0) * np.cos(phi)
     brute = (s_profile(np.abs(dist), 2.5, 0.4) * inside).sum() * (xs[1] - xs[0]) ** 2
