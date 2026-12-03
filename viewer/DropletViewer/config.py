@@ -91,7 +91,10 @@ class ViewerConfig:
     show_roughness: bool = True
     """With RoughnessConfig.enabled: draw the random wall (local contact angle
     theta_eff = arccos(kappa_eff) of the substrate) as a coloured plane just
-    above z = 0 (size = substrate_size), with a vertical colorbar on the left."""
+    above z = 0 (size = substrate_size), with a vertical colorbar on the left.
+    The same switch (and roughness_opacity / roughness_colormap) applies to
+    wave defects (DefectConfig.shape = "wave"), coloured by their local Young
+    angle."""
 
     roughness_opacity: float = 0.75
     """Opacity of that plane (0 = invisible, 1 = opaque)."""

@@ -71,7 +71,8 @@ radius $r$, with $s=s(\rho)$, $\rho=|\mathbf x-\mathbf p|$; and a *stripe*, an
 infinitely long band of half width $r$ whose centre line passes through
 $\mathbf p$ with unit normal $\mathbf m$, with $s=s(|d|)$ for the signed
 distance $d=(\mathbf x-\mathbf p)\cdot\mathbf m$ (a missing row of particles,
-for example). Both use the same radial profile:
+for example). Both use the same radial profile (a third shape, the wave,
+follows below):
 The indicator is $s=1$ for $\rho\le r-h$, $s=0$ for $\rho\ge r+h$ and, in the
 transition zone of total width $2h$, the quintic "smootherstep"
 $$
@@ -99,6 +100,24 @@ with $\mathbf n$ the outward normal of the contact line in the plane.
 For the stripe, $\mathbf P=F(d)\,\mathbf m$ with $F(d)=\int_0^d s(|t|)\,\mathrm{d}t$
 (odd, equal to $d$ inside, $r$ beyond the transition, a polynomial in
 between): $\operatorname{div}\mathbf P=F'(d)\,\mathbf m\cdot\nabla d=s$.
+A *wave* covers the whole substrate: the wettability goes smoothly up and
+down across parallel crest lines,
+$$
+s=\cos(k\,d),\qquad k=\frac{2\pi}{\lambda},
+$$ {#eq-wave}
+with $d$ the signed distance from a crest line and wavelength $\lambda$,
+so $\kappa$ runs from $\kappa_a$ on the crests to $2\kappa_0-\kappa_a$ half
+way between them ($120^\circ$ on a $90^\circ$ wall: $60^\circ$ to
+$120^\circ$). Its field is $\mathbf P=\sin(k d)/k\,\mathbf m$. Along a
+straight edge $d$ is linear, from $d_a$ to $d_b$, so the flux through it is
+closed form,
+$$
+\int_e\mathbf P\cdot\mathbf n_e\,\mathrm{d}l=|e|\,(\mathbf n_e\cdot\mathbf m)\,
+\frac{\sin\!\big(k\,\tfrac{d_a+d_b}{2}\big)}{k}\,
+\operatorname{sinc}\!\Big(k\,\frac{d_b-d_a}{2}\Big),
+\qquad \operatorname{sinc}x=\frac{\sin x}{x},
+$$ {#eq-wave-flux}
+and the integral over the polygon is exact.
 The first variation of this boundary integral under a displacement
 $\delta\mathbf x$ of the contact line is
 $$
@@ -114,6 +133,8 @@ patch ($\theta_a<\theta_0$) the energy as a function of the droplet position has
 a well of depth about $\gamma_{lv}(\kappa_a-\kappa_0)A_{\mathrm{covered}}$, for a
 hydrophobic one a hill of that height. (iii) The model has no contact-angle
 hysteresis: pinning at the defect edge arises only from this energy barrier.
+A wave is a periodic sequence of such barriers, so the contact line sticks
+and slips on it, and the pattern produces an apparent hysteresis.
 
 ## Wetting Energy on a Rigid Sphere {#sec-sphere-wetting-theory}
 

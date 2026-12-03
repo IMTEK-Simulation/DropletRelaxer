@@ -196,8 +196,9 @@ ridge and drags it 30 units sideways in quasi-static steps.
 ## Defects on the strip {#sec-strip-defects}
 
 Chemical defects (@sec-anomaly-theory) work on the strip if they repeat
-with the cell: stripes along $y$ (`shape = "stripe"`, `angle_deg = 90`),
-for example a missing row of particles; anything else is refused when the
+with the cell: stripes and waves along $y$ (`shape = "stripe"` or
+`"wave"`, `angle_deg = 90`), for example a missing row of particles;
+anything else is refused when the
 scenario is loaded. Their field $\mathbf P = F(d)\,\mathbf m$ points along
 $x$, so nothing flows through the two seam segments of the contact-line
 polygon, and the polygon integral is the integral over the wetted part of

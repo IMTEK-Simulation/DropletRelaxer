@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 
 from DropletRelaxer.config import Config, ConfigError, DefectConfig, dumps, loads
-from DropletRelaxer.defects import s_profile, stripe_integral_and_grad
+from DropletRelaxer.defects import indicator, s_profile, stripe_integral_and_grad, wave_integral_and_grad
 from numhelpers import fd_gradient, rel_err
 
 
@@ -60,6 +60,52 @@ def test_stripe_gradient():
     assert not g[:, 2].any()
 
 
+# -- wave --------------------------------------------------------------------------
+
+def test_wave_through_a_rectangle_is_exact():
+    # crest lines along y through x = 1: Integral cos(k (x - 1)) over [-10, 10] x [0, 7]
+    rect = np.array([[-10, 0, 0], [10, 0, 0], [10, 7, 0], [-10, 7, 0]], float)
+    k = 2 * np.pi / 6.0
+    exact = 7 * (np.sin(k * 9.0) - np.sin(k * -11.0)) / k
+    for ring in (np.arange(4), np.arange(4)[::-1]):
+        I, _ = wave_integral_and_grad(rect, ring, (1.0, 2.0), 90.0, 6.0)
+        assert I == pytest.approx(exact, rel=1e-13)
+
+
+@pytest.mark.parametrize("angle", [0.0, 30.0, 90.0])
+def test_wave_integral_against_brute_force(angle):
+    poly = _polygon()
+    I, _ = wave_integral_and_grad(poly, np.arange(len(poly)), (1.0, -2.0), angle, 5.0)
+    xs = np.linspace(-11, 11, 1201)
+    X, Y = np.meshgrid(xs, xs)
+    wave = DefectConfig("wave", center_xy=(1.0, -2.0), angle_deg=angle, wavelength=5.0)
+    brute = (indicator(wave, X, Y) * _inside(poly, X, Y)).sum() * (xs[1] - xs[0]) ** 2
+    assert I == pytest.approx(brute, abs=2e-4 * np.abs(indicator(wave, X, Y) * _inside(poly, X, Y)).sum()
+                              * (xs[1] - xs[0]) ** 2)
+
+
+@pytest.mark.parametrize("wavelength", [3.0, 25.0])
+def test_wave_gradient(wavelength):
+    poly = _polygon()
+    ring = np.arange(len(poly))
+
+    def f(x):
+        return wave_integral_and_grad(x, ring, (1.0, -2.0), 30.0, wavelength)[0]
+    _, g = wave_integral_and_grad(poly, ring, (1.0, -2.0), 30.0, wavelength)
+    assert rel_err(g, fd_gradient(f, poly)) < 1e-7
+    assert not g[:, 2].any()
+
+
+def test_indicator_matches_the_shapes():
+    disc = DefectConfig("disc", center_xy=(1.0, 2.0), radius=3.0)
+    stripe = DefectConfig("stripe", center_xy=(1.0, 2.0), radius=3.0, angle_deg=90.0)
+    wave = DefectConfig("wave", center_xy=(1.0, 2.0), angle_deg=90.0, wavelength=8.0)
+    assert indicator(disc, 1.0, 2.0) == 1.0 and indicator(disc, 10.0, 2.0) == 0.0
+    assert indicator(stripe, 1.0, 50.0) == 1.0 and indicator(stripe, 10.0, 50.0) == 0.0
+    assert indicator(wave, 1.0, 50.0) == pytest.approx(1.0) and indicator(wave, 5.0, 0.0) == pytest.approx(-1.0)
+    assert indicator(wave, 3.0, 0.0) == pytest.approx(0.0, abs=1e-15)
+
+
 # -- configuration ---------------------------------------------------------------
 
 def test_defects_are_a_list_of_tables():
@@ -82,12 +128,22 @@ def test_defects_are_a_list_of_tables():
         loads('[anomaly]\nenabled = true\n')                             # the former [anomaly] is gone
 
 
-def test_strip_accepts_only_stripes_along_y():
+def test_strip_accepts_only_stripes_and_waves_along_y():
     base = '[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[roughness]\nenabled = false\n'
     assert len(loads(base + '[[defects]]\nshape = "stripe"\nangle_deg = 90.0\n')[0].defects) == 1
-    for bad in ('shape = "disc"\n', 'shape = "stripe"\nangle_deg = 80.0\n'):
-        with pytest.raises(ConfigError, match="only stripes along y"):
+    assert len(loads(base + '[[defects]]\nshape = "wave"\nangle_deg = 90.0\n')[0].defects) == 1
+    for bad in ('shape = "disc"\n', 'shape = "stripe"\nangle_deg = 80.0\n', 'shape = "wave"\nangle_deg = 0.0\n'):
+        with pytest.raises(ConfigError, match="only stripes and waves along y"):
             loads(base + "[[defects]]\n" + bad)
+
+
+def test_wave_config_is_checked():
+    with pytest.raises(ConfigError, match="wavelength must be > 0"):
+        loads('[[defects]]\nshape = "wave"\nwavelength = 0.0\n')
+    # 150 deg crests on a 60 deg wall would need cos(theta) = 1.87 between them
+    with pytest.raises(ConfigError, match="outside"):
+        loads('[solver]\ncontact_angle_deg = 60.0\n[[defects]]\nshape = "wave"\ncontact_angle_deg = 150.0\n')
+    loads('[solver]\ncontact_angle_deg = 90.0\n[[defects]]\nshape = "wave"\ncontact_angle_deg = 120.0\n')
 
 
 # -- on the periodic strip ---------------------------------------------------------
@@ -135,6 +191,44 @@ def test_strip_gradient_with_a_stripe_defect(backend):
                                          + [np.zeros(len(v), bool)]).ravel())
     fd = fd_gradient(E, v, idx=idx).ravel()[idx]
     assert rel_err(ev.gE.ravel()[idx], fd) < 1e-4                     # quadrature-limited, as for the disc
+
+
+def test_wave_on_the_strip_integrates_over_the_wetted_cell():
+    # Ridge from x = -a to a over the cell: the polygon integral of a wave along y
+    # is W Integral_{-a}^{a} cos(k (x - c)) dx (the seam segments carry no flux)
+    from test_strip import strip_cfg
+    from DropletRelaxer.strip import make_strip_start_mesh
+    v, t, b, p = make_strip_start_mesh(strip_cfg().mesh)
+    xa, xb = v[b, 0].min(), v[b, 0].max()
+    k = 2 * np.pi / 7.0
+    I, g = wave_integral_and_grad(v, b, (3.0, 0.0), 90.0, 7.0)
+    assert I == pytest.approx(100.0 * (np.sin(k * (xb - 3.0)) - np.sin(k * (xa - 3.0))) / k, rel=1e-10)
+    assert np.abs(g[b, 0]).max() > 0
+
+
+def test_strip_gradient_with_a_wave_defect(backend):
+    from test_strip import wobbly
+    from DropletRelaxer.config import SolverConfig
+    from DropletRelaxer.energy import volume_zflux_and_grad
+    from DropletRelaxer.problem import DropletProblem
+    from DropletRelaxer.strip import make_strip_start_mesh
+    from test_strip import strip_cfg
+    v, t, b, p = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=3.0).mesh)
+    v = wobbly(v, p, 0.03, seed=2)
+    v[b, 2] = 0.0
+    wave = DefectConfig("wave", center_xy=(0.1, 0.0), angle_deg=90.0, contact_angle_deg=110.0, wavelength=0.7)
+    pr = DropletProblem(v, t, b, SolverConfig(contact_angle_deg=90.0, volume_penalty=3.0), None,
+                        V_target=1.1 * volume_zflux_and_grad(v, t)[0], defects=[wave],
+                        native=backend == "native", periodic=p)
+    ev = pr.evaluate(v.copy(), None, 1)
+    assert ev.energies["defects"] != 0.0
+
+    def E(x):
+        return pr.evaluate(p.sync(x.reshape(v.shape).copy()), None, 1).E
+    idx = np.flatnonzero(np.column_stack([np.isin(np.arange(len(v)), b[1:len(b) // 2 - 1])] * 2
+                                         + [np.zeros(len(v), bool)]).ravel())
+    fd = fd_gradient(E, v, idx=idx).ravel()[idx]
+    assert rel_err(ev.gE.ravel()[idx], fd) < 1e-6
 
 
 @pytest.mark.slow

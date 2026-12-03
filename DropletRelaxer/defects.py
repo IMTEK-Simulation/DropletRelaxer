@@ -33,8 +33,15 @@ quadrature, so energy and force belong together). The term only depends on
 the contact-line vertices (in-plane), not on the obstacle, so it adds no
 force on it.
 
+  wave   (crest lines through p with unit normal m, wavelength lam)
+         s = cos(k d) with k = 2 pi / lam, so s runs from 1 (on the crest
+         lines, angle theta_d) to -1 (half way between, angle
+         arccos(2 kappa_0 - kappa_d)): a continuous up and down of the
+         wettability over the whole substrate.  P = sin(k d) / k m, whose
+         flux through a straight edge is closed form.
+
 On the periodic strip the contact-line polygon is closed by two segments
-along the seams (strip.py). For a stripe along y the field P points along x,
+along the seams (strip.py). For a stripe or a wave along y the field P points along x,
 so nothing flows through them, and the polygon integral is the integral over
 the wetted part of the cell.
 """
@@ -171,6 +178,64 @@ def stripe_integral_and_grad(verts, ring, point_xy, angle_deg, r, frac, n_gauss=
     return I, grad
 
 
+def wave_integral_and_grad(verts, ring, point_xy, angle_deg, wavelength, n_gauss=None):
+    """Like stripe_integral_and_grad for the wave s = cos(k d), k = 2 pi /
+    wavelength, d the signed distance from the crest line through point_xy
+    in the direction angle_deg. The integral is exact (closed form per edge:
+    d is linear along an edge); the gradient Integral s n phi_a dl uses
+    Gauss-Legendre nodes, at least 16 per wavelength of the longest edge
+    that crosses the crest lines (exact to round-off for a cosine)."""
+    idx = np.asarray(ring, dtype=int)
+    a = verts[idx, :2]
+    b = np.roll(a, -1, axis=0)
+    d = b - a
+    L = np.linalg.norm(d, axis=1)
+    t = d / np.maximum(L, 1e-300)[:, None]
+    shoe = 0.5 * np.sum(a[:, 0] * b[:, 1] - b[:, 0] * a[:, 1])
+    sg = 1.0 if shoe >= 0 else -1.0                     # ring orientation
+    nrm = sg * np.column_stack([t[:, 1], -t[:, 0]])     # outward normal per edge
+    phi = np.radians(angle_deg)
+    m = np.array([-np.sin(phi), np.cos(phi)])          # unit normal of the crest lines
+    k = 2.0 * np.pi / wavelength
+    p0 = np.asarray(point_xy, dtype=float)
+    da, db = (a - p0) @ m, (b - p0) @ m                 # signed distances of the edge ends
+    # Integral_0^1 sin(k d(t)) / k dt = sin(k dmid) sinc(k (db - da) / 2) / k  (np.sinc(x) = sin(pi x)/(pi x))
+    mean_F = np.sin(0.5 * k * (da + db)) * np.sinc(0.5 * k * (db - da) / np.pi) / k
+    I = float(np.sum(mean_F * (nrm @ m) * L))
+
+    if n_gauss is None:
+        crossing = np.abs(nrm @ m) > 1e-9               # edges along the crests carry no flux
+        span = np.abs(db - da)[crossing].max() if crossing.any() else 0.0
+        n_gauss = int(np.clip(16 * np.ceil(span / wavelength), 16, 96))
+    tg, wg = _gauss01(n_gauss)
+    dist = da[:, None] + tg[None, :] * (db - da)[:, None]          # (E, G)
+    w = wg[None, :] * L[:, None]
+    s = np.cos(k * dist)
+    start_c = np.sum((s * (1 - tg)[None, :] * w)[:, :, None] * nrm[:, None, :], axis=1)
+    end_c = np.sum((s * tg[None, :] * w)[:, :, None] * nrm[:, None, :], axis=1)
+    grad = np.zeros_like(verts)
+    np.add.at(grad[:, :2], idx, start_c)
+    np.add.at(grad[:, :2], np.roll(idx, -1), end_c)
+    return I, grad
+
+
+def indicator(defect, x, y):
+    """The indicator s of one DefectConfig at points (x, y): in [0, 1] for a
+    disc or stripe, in [-1, 1] for a wave. The local wettability is
+    kappa = kappa_0 + (cos(theta_d) - kappa_0) * s (summed over defects)."""
+    x, y = np.asarray(x, dtype=float), np.asarray(y, dtype=float)
+    cx, cy = defect.center_xy
+    if defect.shape == "disc":
+        return s_profile(np.hypot(x - cx, y - cy), defect.radius, defect.transition_fraction)
+    phi = np.radians(defect.angle_deg)
+    dist = -(x - cx) * np.sin(phi) + (y - cy) * np.cos(phi)
+    if defect.shape == "stripe":
+        return s_profile(np.abs(dist), defect.radius, defect.transition_fraction)
+    if defect.shape == "wave":
+        return np.cos(2.0 * np.pi / defect.wavelength * dist)
+    raise ValueError(f"unknown defect shape {defect.shape!r}")
+
+
 def defect_integral_and_grad(verts, ring, defect):
     """Integral over the contact-line polygon of the indicator of one
     DefectConfig, and its gradient."""
@@ -179,6 +244,8 @@ def defect_integral_and_grad(verts, ring, defect):
     if defect.shape == "stripe":
         return stripe_integral_and_grad(verts, ring, defect.center_xy, defect.angle_deg, defect.radius,
                                         defect.transition_fraction)
+    if defect.shape == "wave":
+        return wave_integral_and_grad(verts, ring, defect.center_xy, defect.angle_deg, defect.wavelength)
     raise ValueError(f"unknown defect shape {defect.shape!r}")
 
 

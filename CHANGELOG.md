@@ -89,3 +89,9 @@ bit-identically.
   droplet's default).
 - Faster defect quadrature: Gauss nodes and profile polynomials are cached
   (several stripes: about 4x per iteration; results unchanged).
+- Wave defect (`[[defects]] shape = "wave"`, `wavelength`): the wettability
+  goes smoothly up and down over the whole substrate (cos(theta) a cosine
+  across parallel crest lines; e.g. 60 to 120 deg on a 90 deg wall), exact
+  closed-form flux per contact-line edge; on the strip along y. The viewer
+  colours the substrate by its local Young angle.
+  `examples/checks/2d_cylinder_wave.toml`, `3d_sphere_wave.toml`.

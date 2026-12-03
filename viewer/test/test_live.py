@@ -170,3 +170,20 @@ def test_strip_scene_cuts_half_copies_and_closes_the_liquid():
     sc = Scene(win.run, ViewerConfig(off_screen=True, strip_closure=False))
     assert sc.closure is None and len(sc.image_actors) == 2
     sc.plotter.close()
+
+
+def test_wave_defect_colours_the_substrate():
+    from DropletRelaxer.config import DefectConfig
+    from DropletViewer.scene import make_defects, make_wave_surface
+    plotter = pv.Plotter(off_screen=True)
+    wave = DefectConfig("wave", center_xy=(0.0, 0.0), angle_deg=90.0, contact_angle_deg=120.0, wavelength=20.0)
+    n_actors = len(plotter.actors)
+    make_defects(plotter, [wave], 90.0, (-50.0, 50.0, -30.0, 30.0), 100.0)
+    assert len(plotter.actors) == n_actors                              # no band for a wave
+    plane = make_wave_surface(plotter, [wave], 90.0, (-50.0, 50.0, -30.0, 30.0), 100.0)
+    theta = plane["theta_wave"]
+    assert theta.min() == pytest.approx(60.0, abs=0.5) and theta.max() == pytest.approx(120.0, abs=0.5)
+    on_crest = np.abs(plane.points[:, 0]) < 1e-9
+    assert np.allclose(theta[on_crest], 120.0)
+    assert make_wave_surface(plotter, [DefectConfig("disc")], 90.0, (-50.0, 50.0, -30.0, 30.0), 100.0) is None
+    plotter.close()

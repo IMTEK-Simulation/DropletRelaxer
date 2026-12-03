@@ -17,6 +17,7 @@ import copy
 import difflib
 import inspect
 import json
+import math
 import tomllib
 from dataclasses import dataclass, field, fields, is_dataclass
 from typing import List, Optional, Tuple, Union, get_args, get_origin
@@ -476,14 +477,21 @@ class DefectConfig:
     A scenario lists any number of them as [[defects]] tables; they add up
     (where two overlap, both changes of cos(theta) apply). Lengths are in the
     same physical units as the obstacle positions, NOT rescaled with the
-    mesh. On the periodic strip only stripes along y (angle_deg = 90) are
-    allowed: anything else would not repeat with the cell."""
+    mesh. On the periodic strip only stripes and waves along y
+    (angle_deg = 90) are allowed: anything else would not repeat with the
+    cell."""
 
     shape: str = "disc"
     """"disc": a circular spot (centre center_xy, radius `radius`).
     "stripe": an infinitely long band of half width `radius` whose centre
     line passes through center_xy in the direction angle_deg -- e.g. a
-    missing row of particles."""
+    missing row of particles.
+    "wave": the whole substrate, the wettability going smoothly up and down
+    across parallel crest lines (cos(theta) varies as a cosine with period
+    `wavelength`): contact_angle_deg on the crest lines (through center_xy,
+    direction angle_deg), arccos(2 cos(theta_0) - cos(theta_d)) half way
+    between them (theta_0 = SolverConfig.contact_angle_deg; 120 on a 90 wall
+    gives 60 to 120). radius and transition_fraction are not used."""
 
     center_xy: Tuple[float, float] = (80.0, 0.0)
     """Centre of the disc, or a point on the stripe's centre line (x, y)."""
@@ -493,12 +501,13 @@ class DefectConfig:
     transition zone)."""
 
     angle_deg: float = 90.0
-    """Stripe only: direction of the centre line, measured from the x-axis
-    (90 = along y)."""
+    """Stripe and wave: direction of the centre (crest) line, measured from
+    the x-axis (90 = along y)."""
 
     contact_angle_deg: float = 120.0
     """Young contact angle on the defect: < 90 = more hydrophilic (the liquid
-    is drawn onto it), > 90 = more hydrophobic (the liquid avoids it)."""
+    is drawn onto it), > 90 = more hydrophobic (the liquid avoids it).
+    Wave: the angle on the crest lines."""
 
     transition_fraction: float = 0.1
     """Total width of the smooth transition zone as a fraction of `radius`
@@ -506,6 +515,10 @@ class DefectConfig:
     smoothstep, C2). It should not be much smaller than the contact-line edge
     length (printed at the start of a run), otherwise the contact line cannot
     resolve it."""
+
+    wavelength: float = 25.0
+    """Wave only: period of the wettability across the crest lines (a
+    length, like radius). Should span several contact-line edges."""
 
 
 @dataclass
@@ -794,7 +807,7 @@ CHOICES = {
 }
 
 
-DEFECT_SHAPES = ("disc", "stripe")
+DEFECT_SHAPES = ("disc", "stripe", "wave")
 
 # Features that cannot (yet) be combined with the periodic strip.
 STRIP_UNSUPPORTED = ()
@@ -822,9 +835,17 @@ def check_choices(cfg):
                               f"{', '.join(map(repr, DEFECT_SHAPES))}")
         if not (d.radius > 0 and d.transition_fraction > 0):
             raise ConfigError(f"defects[{k}]: radius and transition_fraction must be > 0")
-        if cfg.mesh.geometry == "strip" and not (d.shape == "stripe" and d.angle_deg % 180.0 == 90.0):
-            raise ConfigError(f"defects[{k}]: on the periodic strip only stripes along y "
-                              f"(shape = 'stripe', angle_deg = 90) repeat with the cell")
+        if d.shape == "wave":
+            if not d.wavelength > 0:
+                raise ConfigError(f"defects[{k}]: wavelength must be > 0")
+            k0, kd = math.cos(math.radians(cfg.solver.contact_angle_deg)), math.cos(math.radians(d.contact_angle_deg))
+            if abs(2 * k0 - kd) > 1 + 1e-12:
+                raise ConfigError(f"defects[{k}]: a wave from {d.contact_angle_deg} deg on a "
+                                  f"{cfg.solver.contact_angle_deg} deg wall would need cos(theta) = "
+                                  f"{2 * k0 - kd:.3f} half way between the crests (outside [-1, 1])")
+        if cfg.mesh.geometry == "strip" and not (d.shape in ("stripe", "wave") and d.angle_deg % 180.0 == 90.0):
+            raise ConfigError(f"defects[{k}]: on the periodic strip only stripes and waves along y "
+                              f"(shape = 'stripe' or 'wave', angle_deg = 90) repeat with the cell")
 
 
 def loads(text, overrides=()):
