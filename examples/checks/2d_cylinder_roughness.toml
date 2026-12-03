@@ -1,0 +1,37 @@
+# Check 1: periodic strip ("2D") with a cylinder over a random chemically
+# rough substrate. The cylinder (radius 100, axis at z = 125, i.e. its lowest
+# line at z = 25, like the sphere of the 3D default) dips into a ridge about
+# 40 high (cross-section 2500, the same height as the 3D default droplet) and
+# drags it 50 units in x in quasi-static steps. The cell (W = 100) is well
+# below the Rayleigh-Plateau limit 2 pi R ~ 250 of the ridge, so the straight
+# ridge is stable; the roughness, periodic with the cell, makes the contact
+# lines wavy along y and the drag force Fx fluctuate around 0.
+#
+#     droplet-view live examples/checks/2d_cylinder_roughness.toml
+
+[mesh]
+geometry = "strip"
+strip_width = 100.0
+target_volume = 250000.0   # per cell: ridge height ~40 at 90 deg
+remesh_enabled = false     # not yet available for the strip
+
+[solver]
+contact_angle_deg = 90.0
+n_iterations = 600000      # upper limit; the run ends at the path end
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [50.0, 0.0, 125.0]
+
+[quasi]
+step = 2.5
+
+[roughness]
+enabled = true
+mode = "chemical"
+rms_kappa = 0.2
+
+[viewer]
+curvature_clim = [0.0, 1.0]
+strip_images = 1

@@ -80,7 +80,7 @@ def test_apply_volume_scale_returns_a_scaled_copy():
     assert apply_volume_scale(cfg, 1.0) == cfg
 
 
-@pytest.mark.parametrize("path", sorted(glob.glob(os.path.join(ROOT, "examples", "*.toml"))))
+@pytest.mark.parametrize("path", sorted(glob.glob(os.path.join(ROOT, "examples", "**", "*.toml"), recursive=True)))
 def test_examples_load(path):
     with open(path) as f:
         loads(f.read())

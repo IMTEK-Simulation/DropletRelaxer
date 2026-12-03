@@ -70,3 +70,9 @@ bit-identically.
   gamma_lv (cos theta_0 - cos theta_d) W, slip).
 - Roughness on the periodic strip: the random field is generated periodic
   in y with the cell width (`box_size` is then its extent in x).
+- `examples/checks/`: four scenarios to check a setup by eye, a cylinder
+  (2D, periodic strip) or sphere (3D) dragging the liquid across random
+  chemical roughness or across five hydrophobic line defects (saw-tooth Fx
+  at the pinning force).
+- Faster defect quadrature: Gauss nodes and profile polynomials are cached
+  (several stripes: about 4x per iteration; results unchanged).
