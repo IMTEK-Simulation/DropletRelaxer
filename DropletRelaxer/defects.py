@@ -39,12 +39,25 @@ so nothing flows through them, and the polygon integral is the integral over
 the wetted part of the cell.
 """
 
+from functools import lru_cache
+
 import numpy as np
 from numpy.polynomial import Polynomial as _P
 
 from . import _fast
 
 
+@lru_cache(maxsize=8)
+def _gauss01(n):
+    """Gauss-Legendre nodes and weights on [0, 1] (cached: leggauss is slow
+    next to one quadrature over the contact line)."""
+    xg, wg = np.polynomial.legendre.leggauss(n)
+    tg, wg = 0.5 * (xg + 1.0), 0.5 * wg
+    tg.flags.writeable = wg.flags.writeable = False
+    return tg, wg
+
+
+@lru_cache(maxsize=64)
 def _profile(r, frac):
     """(rho0, h, S_poly) of the smooth disc indicator: transition from
     rho0 = r - h to r + h, h = frac * r / 2 (clamped to <= r)."""
@@ -88,8 +101,7 @@ def disc_integral_and_grad(verts, ring, center_xy, r, frac, n_gauss=None):
     _, h, _ = _profile(r, frac)
     if n_gauss is None:
         n_gauss = int(np.clip(16 * np.ceil(L.max() / (h / 1.5) / 16.0), 16, 96))  # steps of 16: no jitter
-    xg, wg = np.polynomial.legendre.leggauss(n_gauss)
-    tg, wg = 0.5 * (xg + 1.0), 0.5 * wg                 # nodes on [0, 1]
+    tg, wg = _gauss01(n_gauss)                          # nodes on [0, 1]
     p = a[:, None, :] + tg[None, :, None] * d[:, None, :]          # (E, G, 2)
     rel = p - np.asarray(center_xy, dtype=float)
     rho = np.linalg.norm(rel, axis=2)
@@ -144,8 +156,7 @@ def stripe_integral_and_grad(verts, ring, point_xy, angle_deg, r, frac, n_gauss=
         crossing = np.abs(nrm @ m) > 1e-9
         L_res = L[crossing].max() if crossing.any() else L.max()
         n_gauss = int(np.clip(16 * np.ceil(L_res / (h / 1.5) / 16.0), 16, 96))
-    xg, wg = np.polynomial.legendre.leggauss(n_gauss)
-    tg, wg = 0.5 * (xg + 1.0), 0.5 * wg
+    tg, wg = _gauss01(n_gauss)
     p = a[:, None, :] + tg[None, :, None] * d[:, None, :]          # (E, G, 2)
     dist = (p - np.asarray(point_xy, dtype=float)) @ m             # signed distance from the centre line
     w = wg[None, :] * L[:, None]

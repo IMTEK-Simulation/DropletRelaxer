@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from DropletRelaxer import driver, _fast, substrate
+from DropletRelaxer import defects, driver, _fast, substrate
 from DropletRelaxer.defects import disc_integral_and_grad
 from DropletRelaxer.mesh import _make_start_mesh_with_topology, build_dof_mask
 from DropletRelaxer.solver import relax
@@ -148,8 +148,10 @@ def test_native_disc_defect_does_not_use_fast_caches(monkeypatch):
     monkeypatch.setattr(_fast, "_native_requested", True)
     monkeypatch.setattr(_fast, "numba_kernels", unexpected_cache)
     monkeypatch.setattr(np.polynomial.legendre, "leggauss", quadrature)
+    defects._gauss01.cache_clear()
     verts = np.array([[0., 0., 0.], [2., 0., 0.], [0., 2., 0.]])
     args = (verts, np.arange(3), (0.3, 0.4), 0.5, 0.1, 16)
     disc_integral_and_grad(*args)
     disc_integral_and_grad(*args)
-    assert orders == [16, 16]
+    assert orders == [16]                       # the module's own node cache, not _fast's
+    defects._gauss01.cache_clear()
