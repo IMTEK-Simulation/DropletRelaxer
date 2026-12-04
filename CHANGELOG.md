@@ -95,3 +95,6 @@ bit-identically.
   closed-form flux per contact-line edge; on the strip along y. The viewer
   colours the substrate by its local Young angle.
   `examples/checks/2d_cylinder_wave.toml`, `3d_sphere_wave.toml`.
+- A contact line that folds over itself (the base mesh cannot be rebuilt
+  after a remesh) now ends the run like a divergence (status "diverged",
+  event, last frame and checkpoint kept) instead of with a traceback.

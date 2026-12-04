@@ -613,9 +613,22 @@ class Driver:
                 else:
                     verts = tangential_smooth(verts, tris, boundary_idx)
                 if cfg.mesh.base_mesh_enabled and self.periodic is None:
-                    verts, tris, boundary_idx, topology = _add_base_mesh_with_topology(
-                        verts, tris, boundary_idx, reuse_topology=reuse_topology
-                    )
+                    try:
+                        verts, tris, boundary_idx, topology = _add_base_mesh_with_topology(
+                            verts, tris, boundary_idx, reuse_topology=reuse_topology
+                        )
+                    except ValueError as err:
+                        # The contact line folded over itself (e.g. the tip of a tail that a
+                        # strongly wetting band holds back; the mesh cannot pinch off): end the
+                        # run like a divergence, with the last state the solver reached.
+                        self._log(f"\n!!! The contact line on the substrate is no longer a simple "
+                                  f"polygon at iteration {start_iter}: {err}")
+                        self._log("!!! Stopping here and keeping the last state (it shows the fold). "
+                                  "A restart from it would stop the same way.")
+                        self._event(Event("diverged", int(start_iter), message=f"contact line folded: {err}"))
+                        verts, tris, boundary_idx = last[1], tris_last, boundary_last
+                        end_kind = "diverged"
+                        break
                 else:
                     topology = _fast.MeshTopology(verts, tris, boundary_idx) if reuse_topology else None
                 mask = build_dof_mask(len(verts), boundary_idx)

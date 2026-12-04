@@ -234,6 +234,19 @@ a saw-tooth with period $10$ whose maxima are the pinning force
 `examples/checks/` also holds the 3D counterpart with the sphere and both
 setups on random chemical roughness, as quick checks by eye.
 
+**A wave.** `examples/checks/2d_cylinder_wave.toml` replaces the lines by a
+wave (@eq-wave; $90^\circ\pm30^\circ$, $\lambda = 23$) and drags the
+ridge $100$ units. The ridge first sticks and is stretched until it slips
+at $x = 20$; then it sticks for about two wavelengths (slip at $x = 67.5$)
+and from then on slips once per wavelength, with $F_x$ going up and down
+between about $-38$ and $-66$. How far the ridge sticks is set by the
+strength of the pinning, not by $\lambda$. In 3D
+(`3d_sphere_wave.toml`) the rear of the drop is held on the wetting bands
+and pulled into a tail that grows with the path, until its tip folds the
+contact line (the mesh cannot pinch off a droplet); there the run stops
+(status "diverged"). The 3D check therefore uses $\pm20^\circ$ and a path
+of $50$ (three slips; the fold would come near $x = 94$).
+
 ## Roughness on the strip
 
 The random roughness field (`[roughness]`) is generated on an FFT grid

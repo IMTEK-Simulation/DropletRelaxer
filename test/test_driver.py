@@ -92,3 +92,30 @@ def test_stop_request_ends_run_cleanly():
     assert res["iteration"] == 150
     assert rec.status.reason == "stopped" and rec.status.message == "test"
     assert rec.frames[-1].iteration == 150    # the final state is recorded
+
+
+def test_a_folded_contact_line_ends_the_run_cleanly(monkeypatch):
+    # The base mesh cannot be rebuilt after a remesh (as when the contact line has
+    # folded over itself): the run ends like a divergence -- status, event, a last
+    # frame and a checkpoint of the state before the remesh -- instead of raising.
+    from DropletRelaxer import driver as drv
+
+    class Checkpoints(Recorder):
+        def checkpoint(self, state):
+            self.state = state
+
+    def folded(*args, **kwargs):
+        raise ValueError("could not triangulate the substrate base: the contact-line ring is not a "
+                         "simple polygon (self-intersecting)")
+    monkeypatch.setattr(drv, "_add_base_mesh_with_topology", folded)
+    cfg = short_cfg()
+    cfg.mesh.base_mesh_enabled = True
+    rec = Checkpoints()
+    out = drv.Driver(cfg, sinks=[rec]).run()
+    assert rec.status.reason == "diverged"
+    ev = [e for e in rec.events if e.kind == "diverged"]
+    assert len(ev) == 1 and "contact line folded" in ev[0].message
+    assert out["remeshes"] == 0 and out["iteration"] == ev[0].iteration == 300   # the first (global) split
+    last = rec.frames[-1]
+    assert last.iteration == 300 and np.array_equal(last.verts, out["verts"])
+    assert np.array_equal(rec.state["verts"], out["verts"]) and np.array_equal(rec.state["tris"], out["tris"])
