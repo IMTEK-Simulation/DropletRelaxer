@@ -182,5 +182,5 @@ def test_polar_start_mesh_is_a_closed_cone_over_the_hemisphere_ring():
     assert vc[:, 2].max() == pytest.approx(1.5) and np.all(vc[bc, 2] == 0.0)
     rho = np.hypot(vc[:, 0], vc[:, 1])
     assert np.allclose(vc[:, 2], (1 - rho / 2.0) * 1.5)                # a straight cone
-    v, t, b = make_start_mesh(MeshConfig(mesh_type="polar", target_volume=None))
+    v, t, b = make_start_mesh(MeshConfig(mesh_type="polar", target_volume=0.0))
     assert volume_and_grad(v, t)[0] > 0 and np.all(v[b, 2] == 0.0)
