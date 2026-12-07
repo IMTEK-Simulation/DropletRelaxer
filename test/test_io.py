@@ -256,3 +256,70 @@ def test_schema_markdown_table_lists_every_array():
     for a, row in zip(schema.ARRAYS, rows[2:]):
         assert row.startswith(f"| `{a.name}` |") and a.description in row
     assert "/VTKHDF/PointData" in schema.markdown_table() and "/DropletRelaxer/frames" in schema.markdown_table()
+
+
+def test_ctrl_c_writes_a_checkpoint_and_the_restart_equals_the_uninterrupted_run(tmp_path):
+    """End to end through the CLI: SIGINT (Ctrl-C) to a running `droplet-relax run`
+    finishes the current iteration, writes a checkpoint and exits cleanly;
+    `droplet-relax restart` then completes the run bit for bit like a run that
+    was never interrupted."""
+    import signal
+    import time
+    scen = tmp_path / "s.toml"
+    cfg = short_cfg()
+    cfg.solver.n_iterations = 3000
+    cfg.output.every = 50
+    scen.write_text(dumps(cfg))
+    out = str(tmp_path / "s.vtkhdf")
+    cli = [sys.executable, "-m", "DropletRelaxer.cli"]
+    proc = subprocess.Popen(cli + ["run", str(scen), "-o", out, "-q"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    rf, t0 = None, time.time()
+    try:
+        while time.time() - t0 < 120:                 # past both remeshes (300, 360), then interrupt
+            if rf is None:
+                try:
+                    rf = RunFile(out, follow=True)
+                except (OSError, KeyError):
+                    time.sleep(0.05)
+                    continue
+            rf.refresh()
+            if len(rf) >= 10 or rf.status != "running":
+                break
+            time.sleep(0.02)
+        assert rf is not None and rf.status == "running", "the run ended before it could be interrupted"
+        proc.send_signal(signal.SIGINT)
+        _, err = proc.communicate(timeout=120)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        if rf is not None:
+            rf.close()
+    assert proc.returncode == 0, err
+    assert "SIGINT: finishing the current iteration and writing the checkpoint" in err
+    with RunFile(out) as rf:
+        assert rf.status == "stopped"
+        stopped_at = rf.checkpoint()["iteration"]
+        assert 360 < stopped_at < 3000 and rf.series()["iteration"][-1] == stopped_at
+
+    done = subprocess.run(cli + ["restart", out, "-q"], capture_output=True, text=True, timeout=300)
+    assert done.returncode == 0, done.stderr
+    rec = Recorder()
+    full = Driver(cfg, sinks=[rec]).run()
+    with RunFile(out) as rf:
+        assert rf.status == "finished"
+        last = rf.frame(-1)
+        assert last.iteration == 3000 and np.array_equal(last.verts, full["verts"])
+        assert last.energy == full["energy"]
+        # The stop wrote one frame more than the uninterrupted run (at the stop
+        # iteration), so later frames sit one position further in the file:
+        # compare by iteration, not by frame number.
+        from dataclasses import replace
+        by_iteration = {f.iteration: f for f in rec.frames}
+        extra = [f.iteration for f in rf.frames() if f.iteration not in by_iteration]
+        assert extra == ([] if stopped_at in by_iteration else [stopped_at])
+        assert len(rf) == len(rec.frames) + len(extra)
+        for f in rf.frames():
+            if f.iteration in by_iteration:
+                ref = by_iteration[f.iteration]
+                assert_frames_equal(ref, replace(f, index=ref.index))
