@@ -88,8 +88,39 @@ def _quasi_rollback(cfg):
     cfg.mesh.remesh_enabled = False                 # a remesh drops the rollback state
 
 
+def _defects(cfg):
+    # a stripe and a wave under the contact line of a sessile drop
+    _sessile(cfg, angle=90.0)
+    cfg.defects = [DefectConfig(shape="stripe", center_xy=(25.0, 0.0), angle_deg=60.0, radius=4.0,
+                                contact_angle_deg=110.0, transition_fraction=0.5),
+                   DefectConfig(shape="wave", center_xy=(0.0, 3.0), angle_deg=20.0, wavelength=17.0,
+                                contact_angle_deg=105.0)]
+
+
+def _strip(cfg):
+    # periodic strip: a cylinder dragged through the ridge with remeshing, over a
+    # periodic chemical roughness, a stripe and a wave along y
+    cfg.mesh.geometry = "strip"
+    cfg.mesh.remesh_enabled = True
+    cfg.mesh.remesh_check_every = 50
+    cfg.quasi.enabled = False
+    cfg.solver.contact_angle_deg = 90.0
+    cfg.solver.n_iterations = 1500
+    cfg.roughness.enabled = True
+    cfg.roughness.mode = "chemical"
+    cfg.obstacle.radius = 20.0
+    cfg.obstacle.center_start = (0.0, 0.0, 40.0)
+    cfg.obstacle.center_end = (8.0, 0.0, 40.0)
+    cfg.obstacle.wetting_contact_angle_deg = 60.0
+    cfg.defects = [DefectConfig(shape="stripe", center_xy=(30.0, 0.0), angle_deg=90.0, radius=3.0,
+                                contact_angle_deg=110.0, transition_fraction=0.5),
+                   DefectConfig(shape="wave", center_xy=(0.0, 0.0), angle_deg=90.0, wavelength=19.0,
+                                contact_angle_deg=100.0)]
+
+
 SCENARIOS = {"sessile": _sessile, "open_mesh": _open_mesh, "anomaly": _anomaly, "roughness": _roughness,
-             "sphere_wetting": _sphere_wetting, "quasi_rollback": _quasi_rollback}
+             "sphere_wetting": _sphere_wetting, "quasi_rollback": _quasi_rollback, "defects": _defects,
+             "strip": _strip}
 BACKENDS = ("native", "numba")
 
 
