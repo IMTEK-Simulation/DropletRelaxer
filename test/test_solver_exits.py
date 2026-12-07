@@ -107,3 +107,26 @@ def test_adaptive_rollback_restores_the_last_converged_state():
     # the iteration that triggered the rollback is not yielded; the next one starts from `out`
     its = [i for i, _ in yielded]
     assert len(its) < its[-1] + 1
+
+
+def test_grad_tol_ends_every_quasi_static_step():
+    # Quasi-static: a vanishing gradient converges the current step at once (no
+    # energy/force/move history needed); the sphere then moves on, and the run
+    # records one frame per step, each after a single iteration.
+    from DropletRelaxer.driver import Driver
+    from test_driver import Recorder
+
+    from DropletRelaxer.config import Config
+    cfg = Config()
+    cfg.roughness.enabled = False
+    cfg.solver.grad_tol = 1e30
+    cfg.solver.n_iterations = 1000
+    cfg.obstacle.center_start = (0.0, 0.0, 125.0)
+    cfg.obstacle.center_end = (3.0, 0.0, 125.0)
+    cfg.quasi.step = 1.0
+    rec = Recorder()
+    out = Driver(cfg, sinks=[rec]).run()
+    assert rec.status.reason == "finished"
+    assert [round(f.sphere_center[0], 9) for f in rec.frames] == [0.0, 1.0, 2.0, 3.0]
+    assert all(f.step_iters == 1 and f.converged for f in rec.frames)
+    assert out["quasi_frames"] == 4 and out["iteration"] == 4

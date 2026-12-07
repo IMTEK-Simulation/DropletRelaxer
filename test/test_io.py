@@ -197,3 +197,62 @@ def test_follow_reads_a_file_while_it_is_written(tmp_path):
     with RunFile(str(out)) as final:
         assert seen[-1] == len(final) and final.status == "finished"
     assert len(seen) > 2                              # watched the frame count grow
+
+
+# -- reader edge cases ------------------------------------------------------------------
+
+def _written(tmp_path, cfg=None, name="r.vtkhdf"):
+    cfg = cfg if cfg is not None else short_cfg(n_iterations=200)
+    path = str(tmp_path / name)
+    d = Driver(cfg, sinks=[H5Writer(path)])
+    d.run()
+    return path, d
+
+
+def test_frame_indexing_and_the_lazy_frame_sequence(tmp_path):
+    path, _ = _written(tmp_path)
+    with RunFile(path) as rf:
+        n = len(rf)
+        assert n >= 3
+        assert_frames_equal(rf.frame(-1), rf.frame(n - 1))
+        assert_frames_equal(rf.frame(-n), rf.frame(0))
+        for k in (n, -n - 1):
+            with pytest.raises(IndexError, match="out of range"):
+                rf.frame(k)
+        seq = rf.frames()
+        assert len(seq) == n and [f.index for f in seq] == list(range(n))   # iteration stops at IndexError
+        assert seq[1].iteration == rf.frame(1).iteration
+
+
+def test_a_file_without_a_valid_checkpoint(tmp_path):
+    path, _ = _written(tmp_path)
+    with h5py.File(path, "r+") as f:
+        f["DropletRelaxer/checkpoint"].attrs["current"] = -1
+    with RunFile(path) as rf:
+        assert rf.checkpoint() is None
+        assert rf.describe().endswith("  no checkpoint")
+
+
+def test_run_info_rebuilds_the_roughness_field_of_the_run(tmp_path):
+    cfg = short_cfg(n_iterations=100)
+    cfg.roughness.enabled = True
+    path, d = _written(tmp_path, cfg)
+    with RunFile(path) as rf:
+        field = rf.run_info().roughness_field
+        assert rf.run_info() is rf.run_info()                              # cached
+    assert field is not None
+    x = np.linspace(-60, 60, 37)
+    X, Y = np.meshgrid(x, x)
+    assert np.array_equal(field.delta_kappa(X, Y), d.roughness_field.delta_kappa(X, Y))
+    path2, _ = _written(tmp_path, short_cfg(n_iterations=100), "plain.vtkhdf")
+    with RunFile(path2) as rf:
+        assert rf.run_info().roughness_field is None
+
+
+def test_schema_markdown_table_lists_every_array():
+    from DropletRelaxer.io import schema
+    rows = schema.markdown_table().splitlines()
+    assert rows[0].startswith("| Name | Location") and len(rows) == 2 + len(schema.ARRAYS)
+    for a, row in zip(schema.ARRAYS, rows[2:]):
+        assert row.startswith(f"| `{a.name}` |") and a.description in row
+    assert "/VTKHDF/PointData" in schema.markdown_table() and "/DropletRelaxer/frames" in schema.markdown_table()
