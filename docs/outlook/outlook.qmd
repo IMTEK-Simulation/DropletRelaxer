@@ -13,7 +13,7 @@ limitations stated in Part II, the second adds physics, the third improves nume
   (@sec-force-theory) by a physical law, e.g. advancing/receding angles and a viscous contact-line friction, so that lateral forces and
   stick--slip over a defect become quantitative. This also needs a physical time scale instead of the learning rate.
 
-- **General heterogeneous walls:** any number of discs and stripes exist (`[[defects]]`); further shapes (polygons) or an arbitrary field
+- **General heterogeneous walls:** any number of discs, stripes and waves exist (`[[defects]]`); further shapes (polygons) or an arbitrary field
   $\kappa(x,y)$ remain. The flux construction of @sec-anomaly-theory works for any field with a computable primitive; a general field would
   need a numerical primitive on a background grid.
 

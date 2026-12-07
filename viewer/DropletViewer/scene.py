@@ -340,6 +340,8 @@ def make_defects(plotter, defects, wall_angle_deg, extent, size):
     z = 2e-3 * size
     x0, x1, y0, y1 = extent
     for d in defects:
+        if d.shape == "wave":         # covers the whole substrate: make_wave_surface
+            continue
         color = "deepskyblue" if d.contact_angle_deg < wall_angle_deg else "mediumorchid"
         cx, cy = d.center_xy
         r = d.radius
@@ -371,6 +373,49 @@ def make_defects(plotter, defects, wall_angle_deg, extent, size):
         plotter.add_mesh(patch, color=color, opacity=0.35, lighting=False)
         for line in outlines:
             plotter.add_mesh(pv.lines_from_points(line), color=color, line_width=2, lighting=False)
+
+
+def make_wave_surface(plotter, defects, wall_angle_deg, extent, size, opacity=0.75, cmap="coolwarm",
+                      resolution=400):
+    """Colours the substrate drawing `extent` by the local Young angle of the
+    wave defects (defects.py, shape = "wave"): theta = arccos(kappa_0 + sum
+    (kappa_d - kappa_0) s), like the roughness colouring (a plane just above
+    z = 0, colorbar on the left). Returns the plane mesh, or None without a
+    wave."""
+    from DropletRelaxer.defects import indicator
+    waves = [d for d in defects if d.shape == "wave"]
+    if not waves:
+        return None
+    x0, x1, y0, y1 = extent
+    longest = max(x1 - x0, y1 - y0)
+    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.8e-3 * size), direction=(0.0, 0.0, 1.0),
+                     i_size=x1 - x0, j_size=y1 - y0,
+                     i_resolution=max(1, int(round(resolution * (x1 - x0) / longest))),
+                     j_resolution=max(1, int(round(resolution * (y1 - y0) / longest))))
+    p = plane.points
+    k0 = math.cos(math.radians(wall_angle_deg))
+    kap = np.full(len(p), k0)
+    for d in waves:
+        kap += (math.cos(math.radians(d.contact_angle_deg)) - k0) * indicator(d, p[:, 0], p[:, 1])
+    theta = np.degrees(np.arccos(np.clip(kap, -1.0, 1.0)))
+    plane.point_data["theta_wave"] = theta
+    dev = max(float(np.abs(theta - wall_angle_deg).max()), 1e-6)
+    plotter.add_mesh(
+        plane, scalars="theta_wave", cmap=cmap, clim=[wall_angle_deg - dev, wall_angle_deg + dev],
+        opacity=opacity, lighting=False, show_edges=False,
+        scalar_bar_args={
+            "title": "theta_Y\n[deg]",
+            "vertical": True,
+            "position_x": 0.015,
+            "position_y": 0.17,
+            "width": 0.06,
+            "height": 0.40,
+            "fmt": "%.0f",
+            "title_font_size": 12,
+            "label_font_size": 12,
+        },
+    )
+    return plane
 
 
 def make_roughness_surface(plotter, field, extent, size, opacity=0.75, cmap="coolwarm", resolution=240,
@@ -674,6 +719,9 @@ class Scene:
                                    vcfg.roughness_opacity, vcfg.roughness_colormap, strip=self.strip)
         if cfg.defects:
             make_defects(plotter, cfg.defects, cfg.solver.contact_angle_deg, self.extent, vcfg.substrate_size)
+            if vcfg.show_roughness:
+                make_wave_surface(plotter, cfg.defects, cfg.solver.contact_angle_deg, self.extent,
+                                  vcfg.substrate_size, vcfg.roughness_opacity, vcfg.roughness_colormap)
         self.x_range, self.x_label = chart_axis(cfg, run.total_iters)
         (self.chart, self.line, self.marker,
          self.dchart, self.dline, self.dmarker) = make_energy_chart(plotter, self.x_range, self.x_label)

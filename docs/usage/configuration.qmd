@@ -20,6 +20,13 @@ center_xy = [-30.0, 0.0]
 angle_deg = 90.0
 radius = 4.0             # half width
 contact_angle_deg = 60.0
+
+[[defects]]              # the wettability going up and down along x: 60 to 120 deg on a 90 deg wall
+shape = "wave"
+center_xy = [0.0, 0.0]   # a crest line (contact_angle_deg) through this point
+angle_deg = 90.0         # crest lines along y
+wavelength = 25.0
+contact_angle_deg = 120.0
 ```
 
 A single entry is changed with `--set defects.0.radius=15`, the whole list

@@ -1,0 +1,44 @@
+# Check 5: like 2d_cylinder_lines.toml, but instead of separate lines the
+# wettability goes smoothly up and down over the whole substrate: a wave
+# defect along y, 120 deg on the crest lines (x = 0, +-23, +-46, ...) and
+# 60 deg half way between them (cos(theta) varies as a cosine). The cylinder
+# drags the ridge 100 units. First the ridge sticks and is stretched (|Fx|
+# grows from 11 to 30) until it slips at x = 20; then, already stretched, it
+# sticks again for about two wavelengths (slip at x = 67.5, |Fx| up to 66)
+# and from then on slips once per wavelength (x = 90, 112.5, ...), with Fx
+# going up and down between about -38 and -66: three stick-slips over the
+# path (~13 min).
+#
+#     droplet-view live examples/checks/2d_cylinder_wave.toml
+
+[mesh]
+geometry = "strip"
+strip_width = 100.0
+target_volume = 250000.0
+remesh_local_target_ratio = 1.5   # remeshing: coarser than the droplet's default (speed)
+remesh_contact_len_ratio = 1.0    # near the cylinder
+
+[solver]
+contact_angle_deg = 90.0
+n_iterations = 1200000
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [100.0, 0.0, 125.0]
+
+[quasi]
+step = 2.5
+
+[roughness]
+enabled = false
+
+[[defects]]
+shape = "wave"
+center_xy = [0.0, 0.0]            # a crest line (120 deg) through x = 0
+angle_deg = 90.0                  # crest lines along y
+contact_angle_deg = 120.0         # 90 +- 30 deg
+wavelength = 23.0
+
+[viewer]
+curvature_clim = [0.0, 1.0]

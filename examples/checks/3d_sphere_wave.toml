@@ -1,0 +1,35 @@
+# Check 6: the 3D counterpart of 2d_cylinder_wave.toml: the default droplet
+# and sphere on a smooth substrate whose wettability goes up and down along
+# x (wave defect along y: 110 deg on the crest lines x = 0, +-23, ..., 70 deg
+# half way between them), dragged 50 units in quasi-static steps (~4 min).
+# The drop sticks and slips three times (x ~ 25, 38, 48; |Fx| up to 8-10).
+#
+# The amplitude is 90 +- 20 deg here, not +- 30 as in 2D, and the path is
+# short: the rear of the drop is held on the hydrophilic bands and pulled
+# into a tail that grows with the path. Its tip finally folds the contact
+# line (a real drop would pinch off a small droplet there, which the mesh
+# cannot do) and the run stops: at +- 20 deg near x = 94, at +- 30 deg
+# already between x = 64 and 88.
+#
+#     droplet-view live examples/checks/3d_sphere_wave.toml
+
+[solver]
+contact_angle_deg = 90.0
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [50.0, 0.0, 125.0]
+
+[quasi]
+step = 2.0
+
+[roughness]
+enabled = false
+
+[[defects]]
+shape = "wave"
+center_xy = [0.0, 0.0]            # a crest line (110 deg) through x = 0
+angle_deg = 90.0                  # crest lines along y
+contact_angle_deg = 110.0         # 90 +- 20 deg
+wavelength = 23.0

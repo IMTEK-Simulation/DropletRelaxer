@@ -32,7 +32,7 @@ wetting_contact_angle_deg = 60.0
 step = 4.0
 
 [roughness]
-enabled = false            # not yet available for the strip
+enabled = false            # smooth substrate (roughness on the strip: see examples/checks/2d_cylinder_roughness.toml)
 
 [[defects]]
 shape = "stripe"

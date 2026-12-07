@@ -954,3 +954,12 @@ the contact line (costs time), to 120-300 only for quick previews.
 - An analytical gradient for the sphere wetting energy
 - Topology change (pinch-off into a detached droplet)
 - Gravity as an additional energy term
+- Contact-angle measurement (postponed 2026-12-03): the measured angle at the
+  contact line (cos theta = n_z of the outward liquid normal) next to the
+  local Young angle, per contact-line vertex in the run file and coloured in
+  the viewer. At equilibrium the local angle repeats the local Young angle
+  (the model enforces Young locally), so it is mainly a resolution check;
+  the physically interesting quantity for hysteresis and the comparison with
+  MD is the *apparent* angle from the overall shape (2D: circular-arc fit of
+  the free surface at the front and the rear; 3D: spherical-cap fit).
+  Which one first depends on what the MD side measures.
