@@ -56,6 +56,7 @@ def main(argv=None):
     args = build_parser().parse_args(argv)
     _display_hints(args.software_gl and not args.video)
     from DropletRelaxer.config import ConfigError
+    from DropletRelaxer.io.reader import RunFileError
     try:
         from . import app
         if args.target == "live":
@@ -74,6 +75,9 @@ def main(argv=None):
             app.replay(args.target, viewer_sets, follow=args.follow)
     except ConfigError as err:
         print(f"droplet-view: configuration error: {err}", file=sys.stderr)
+        return 2
+    except RunFileError as err:
+        print(f"droplet-view: {err}", file=sys.stderr)
         return 2
     return 0
 

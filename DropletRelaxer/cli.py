@@ -26,6 +26,7 @@ from .config import ConfigError, dumps, load, loads
 from .console import ConsoleSink
 from .driver import Driver
 from .io.frame import NullSink, StopRequest
+from .io.reader import RunFileError
 
 EXIT_DIVERGED = 3
 
@@ -159,6 +160,9 @@ def main(argv=None):
             return args.func(args)
         except ConfigError as err:
             print(f"droplet-relax: configuration error: {err}", file=sys.stderr)
+            return 2
+        except RunFileError as err:
+            print(f"droplet-relax: {err}", file=sys.stderr)
             return 2
 
 

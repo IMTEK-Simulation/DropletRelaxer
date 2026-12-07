@@ -706,6 +706,8 @@ def _coerce(value, tp, where):
             return value
     elif tp is float:
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            if not math.isfinite(value):
+                raise ConfigError(f"{where}: expected a finite number, got {value!r}")
             return float(value)
     elif tp is str:
         if isinstance(value, str):
@@ -716,6 +718,8 @@ def _coerce(value, tp, where):
                 if len(value) != len(args):
                     raise ConfigError(f"{where}: expected {len(args)} values, got {len(value)}")
                 return tuple(_coerce(v, a, f"{where}[{k}]") for k, (v, a) in enumerate(zip(value, args)))
+            if any(isinstance(v, float) and not math.isfinite(v) for v in value):
+                raise ConfigError(f"{where}: expected finite numbers, got {list(value)!r}")
             return tuple(float(v) if isinstance(v, int) and not isinstance(v, bool) else v for v in value)
     else:
         return value

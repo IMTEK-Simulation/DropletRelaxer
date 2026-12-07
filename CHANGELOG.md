@@ -98,3 +98,14 @@ bit-identically.
 - A contact line that folds over itself (the base mesh cannot be rebuilt
   after a remesh) now ends the run like a divergence (status "diverged",
   event, last frame and checkpoint kept) instead of with a traceback.
+- A run file that is missing, not HDF5, truncated, not a DropletRelaxer file
+  or written in a newer format raises `io.reader.RunFileError` (an
+  `OSError`); `droplet-relax info|restart` and `droplet-view` print one line
+  and exit with status 2 instead of a traceback. Newer format versions were
+  read silently before.
+- Configuration values must be finite: `nan`, `inf` (also `1e400`) are
+  refused at load time instead of failing later in the run.
+- Tests: property-based (hypothesis, now in the `[test]` extras), metamorphic
+  symmetry tests, convergence order against the spherical cap, config fuzzing,
+  broken run files, Ctrl-C through the CLI, viewer logic without rendering;
+  `tools/characterize.py` also covers defects and the periodic strip.

@@ -214,3 +214,12 @@ def test_display_hints(monkeypatch, capsys):
     monkeypatch.delenv("DISPLAY")
     vcli._display_hints(False)
     assert capsys.readouterr().err == ""                     # no Linux hints elsewhere
+
+
+def test_a_broken_run_file_exits_with_status_2(tmp_path, capsys):
+    bad = tmp_path / "bad.vtkhdf"
+    bad.write_text("not a run file\n")
+    for path in (str(bad), str(tmp_path / "missing.vtkhdf")):
+        assert vcli.main([path]) == 2
+        err = capsys.readouterr().err
+        assert err.startswith(f"droplet-view: {path}") and "Traceback" not in err
