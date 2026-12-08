@@ -109,3 +109,7 @@ bit-identically.
   symmetry tests, convergence order against the spherical cap, config fuzzing,
   broken run files, Ctrl-C through the CLI, viewer logic without rendering;
   `tools/characterize.py` also covers defects and the periodic strip.
+- Fix: the strip collapse (`strip_remesh.collapse`) froze the vertices of its
+  second pass (inside the cylinder zone) from a mask built before the first
+  pass had renumbered the mesh -- the wrong vertices, and indices past the
+  end (IndexError on the NumPy kernels, an unchecked access on Numba).
