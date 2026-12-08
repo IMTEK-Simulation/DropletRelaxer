@@ -113,3 +113,9 @@ bit-identically.
   second pass (inside the cylinder zone) from a mask built before the first
   pass had renumbered the mesh -- the wrong vertices, and indices past the
   end (IndexError on the NumPy kernels, an unchecked access on Numba).
+- Viewer: on the periodic strip only the computed cell is drawn by default
+  (`viewer.strip_images = 0`, was 0.5).
+- `examples/md/`: scenarios for the comparison with MD on the strip
+  (W = 50 sigma, 100000 sigma^3, gamma_lv = 0.88, cylinder R = 100 at
+  z = 125): a smooth substrate and an fcc (111) substrate as a wave of
+  wavelength 0.54 sigma with an amplitude scan.

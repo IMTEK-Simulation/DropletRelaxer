@@ -69,11 +69,11 @@ class ViewerConfig:
     the minimum extent in x; in y the grid covers the cell and its periodic
     images."""
 
-    strip_images: float = 0.5
+    strip_images: float = 0.0
     """Periodic strip (MeshConfig.geometry = "strip"): how many cell widths
     of periodic copies of the simulated cell are drawn on each side in y
-    (0 = the cell only; fractions cut the outermost copy, 0.5 = half a cell
-    on each side). Display only."""
+    (0 = only the cell that is computed; fractions cut the outermost copy,
+    0.5 = half a cell on each side). Display only."""
 
     strip_closure: bool = True
     """Periodic strip: close the liquid for display with its base on the

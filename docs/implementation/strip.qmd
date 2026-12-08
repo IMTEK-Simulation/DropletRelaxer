@@ -303,9 +303,10 @@ the uninterrupted run bit for bit.
 ## Display
 
 The viewer draws the two contact lines as open lines, centres the camera
-on the cell, and draws `strip_images` cell widths of translucent periodic
-copies on each side (`[viewer]` table; default $0.5$: the copies are cut by
-clipping planes at $y=-W/2$ and $y=3W/2$). The copies use the cell's mesh
+on the cell, and can draw `strip_images` cell widths of translucent periodic
+copies on each side (`[viewer]` table; default $0$: only the cell that is
+computed; with $0.5$ the copies are cut by clipping planes at $y=-W/2$ and
+$y=3W/2$). The copies use the cell's mesh
 and follow every frame. The cylinder is drawn closed over the cell and its
 copies, its contact lines without the seam edges. With `strip_closure`
 the liquid is closed for display only: a grey base on the substrate (the
