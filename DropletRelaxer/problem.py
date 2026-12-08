@@ -23,6 +23,7 @@ from .energy import (
 )
 from .mesh import tangential_smooth_step
 from .obstacle import cylinder_contact_energy_and_grad, cylinder_offset, sphere_contact_energy_and_grad
+from .roughness import RoughnessField
 from .substrate import BaseEmbedder, base_triangle_mask
 from .wetting import (
     unique_edges, compute_wetted_set, compute_wetted_set_cylinder, cylinder_wetting_energy_and_grad,
@@ -120,6 +121,9 @@ class DropletProblem:
         self.solver_cfg, self.obstacle_cfg = solver_cfg, obstacle_cfg
         self.defects, self.roughness = list(defects or ()), roughness
         self.tris, self.boundary_idx = tris, boundary_idx
+        # Accumulation assumes one contribution per contact-line vertex.
+        self._accum_roughness = (not native and periodic is None and type(roughness) is RoughnessField
+                                 and len(np.unique(boundary_idx)) == len(boundary_idx))
         n_verts = self.n_verts = verts0.shape[0]
         self.V0 = V_target if V_target is not None else self._volume(verts0, tris)[0]
 
@@ -331,10 +335,14 @@ class DropletProblem:
             # term delta_kappa(x, y) on the wetted substrate area, evaluated as
             # an exact contact-line flux; acts on the contact-line vertices only
             # and is independent of the sphere (no force on the sphere).
-            E_ro, gRo = roughness.energy_and_grad(verts, boundary_idx, gamma)
-            gE = gE + gRo
+            if self._accum_roughness:
+                E_ro, max_grad = roughness._accumulate_energy_and_grad(verts, boundary_idx, gamma, gE)
+            else:
+                E_ro, gRo = roughness.energy_and_grad(verts, boundary_idx, gamma)
+                gE = gE + gRo
+                max_grad = np.abs(gRo).max()
             energies["roughness"] = E_ro
-            terms["roughness"] = np.abs(gRo).max()
+            terms["roughness"] = max_grad
 
         if solver_cfg.substrate_stiffness > 0:
             E_pen, gP = self._per_vertex(substrate_penetration_energy_and_grad, verts, solver_cfg.substrate_stiffness)

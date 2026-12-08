@@ -195,6 +195,33 @@ class RoughnessField:
         I, gI = self.wetted_integral_and_grad(verts, loop)
         return -gamma_lv * I, -gamma_lv * gI
 
+    def _accumulate_energy_and_grad(self, verts, loop, gamma_lv, gE):
+        """Add the term to owned solver storage. `loop` has unique vertex IDs."""
+        if (self.period_y is None and verts.dtype == np.float64 and gE.dtype == np.float64
+                and gamma_lv > 0.0 and not _fast.use_native_kernels()):
+            cap, buffers = getattr(self, "_accum_scratch", (0, ()))
+            if len(loop) > cap:
+                cap = max(len(loop), 256)
+                buffers = (
+                    np.empty((cap, 2)), np.empty(cap), np.empty((cap, 2)),  # vertices, shoelace, edges
+                    *(np.empty(cap) for _ in range(4)),                   # grid coordinates at edge ends
+                    np.empty(cap, dtype=np.int64), np.empty(cap, dtype=np.int64),  # crossing counts
+                    *(np.empty(cap) for _ in range(4)),                   # first crossings and hat integrals
+                    np.empty(128), np.empty(cap), np.empty(cap), np.empty(cap * 64),  # quadrature scratch
+                )
+                self._accum_scratch = cap, buffers
+            if len(loop):
+                E, fallback, gmax = _fast.numba_kernels().roughness_accumulate_kernel(
+                    np.ascontiguousarray(verts), np.ascontiguousarray(loop, dtype=np.int64),
+                    float(self.x0), float(self.dx), int(self.N), self._d, self._F,
+                    _GAUSS_X, _GAUSS_W, float(gamma_lv), gE, *buffers,
+                )
+                if not fallback:
+                    return float(E), float(gmax)
+        E, grad = self.energy_and_grad(verts, loop, gamma_lv)
+        gE += grad
+        return E, np.abs(grad).max()
+
     # ------------------------------------------------------------------ helpers
     def check_resolution(self, verts, loop, skip_longest=0):
         """Message on the contact-line resolution (warns if lambda_c < 2 l).

@@ -144,6 +144,44 @@ def test_roughness_quadrature(mode, compare_backend):
         assert_bits(got, want)
 
 
+@pytest.mark.parametrize("mode", ["topography", "chemical"])
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_roughness_accumulation_matches_gradient(mode, order, rng):
+    with _fast.kernel_mode(native=False):
+        field = _field(mode)
+        for n in (107, 271, 43):  # warm, grow, and reuse the per-field scratch
+            v, ring = _loop(n, c=(-1.5, 0.92), R=13.7)
+            if mode == "chemical":
+                ring = ring[::-1]
+            v = np.vstack((v, [[0.0, 0.0, 1.0]]))  # vertex off the ring
+            gE = np.array(rng.standard_normal(v.shape), order=order)
+            gE[-1] = -0.0
+            E, grad = field.energy_and_grad(v, ring, .88)
+            want = gE + grad
+            E_accum, max_grad = field._accumulate_energy_and_grad(v, ring, .88, gE)
+            assert_bits(E_accum, E)
+            assert_bits(max_grad, np.abs(grad).max())
+            assert_bits(gE, want)
+            assert field._accum_scratch[0] == max(256, n, 271 if n == 43 else 0)
+
+
+def test_roughness_accumulation_preserves_outside_warning():
+    with _fast.kernel_mode(native=False):
+        field = _field("chemical")
+        v, ring = _loop(37, c=(field.L / 2, 0.0), R=2.0)
+        with pytest.warns(UserWarning, match="contact line left the field box"):
+            E, grad = field.energy_and_grad(v, ring, .88)
+        field._warned_outside = False
+        gE = np.full_like(v, -0.0)
+        want = gE + grad
+        with pytest.warns(UserWarning, match="contact line left the field box"):
+            E_accum, max_grad = field._accumulate_energy_and_grad(v, ring, .88, gE)
+        assert field._warned_outside
+        assert_bits(E_accum, E)
+        assert_bits(max_grad, np.abs(grad).max())
+        assert_bits(gE, want)
+
+
 def test_disc_radii(rng):
     starts = rng.uniform(-4, 4, (97, 2))
     edges = rng.normal(size=starts.shape)
