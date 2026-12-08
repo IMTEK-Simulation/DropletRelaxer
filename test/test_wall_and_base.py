@@ -179,8 +179,9 @@ def test_polar_start_mesh_is_a_closed_cone_over_the_hemisphere_ring():
     vc, tc, bc = make_cone(8, 16, 2.0, 1.5)
     vh, th, bh = make_hemisphere(8, 16, 2.0)
     assert np.array_equal(tc, th) and np.array_equal(bc, bh) and np.allclose(vc[bc], vh[bh])
-    assert vc[:, 2].max() == pytest.approx(1.5) and np.all(vc[bc, 2] == 0.0)
+    # the ring height is R cos(90 deg): 0 or a rounding rest of ~1e-16, depending on libm
+    assert vc[:, 2].max() == pytest.approx(1.5) and np.allclose(vc[bc, 2], 0.0, atol=1e-12)
     rho = np.hypot(vc[:, 0], vc[:, 1])
     assert np.allclose(vc[:, 2], (1 - rho / 2.0) * 1.5)                # a straight cone
     v, t, b = make_start_mesh(MeshConfig(mesh_type="polar", target_volume=0.0))
-    assert volume_and_grad(v, t)[0] > 0 and np.all(v[b, 2] == 0.0)
+    assert volume_and_grad(v, t)[0] > 0 and np.allclose(v[b, 2], 0.0, atol=1e-12)
