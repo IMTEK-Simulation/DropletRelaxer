@@ -29,6 +29,9 @@ geometry = "strip"
 strip_width = 50.0
 target_volume = 100000.0          # per cell, sigma^3
 strip_n_across = 32               # edges ~3.3 sigma; the wave integral along y is exact on any edge
+remesh_enabled = false            # short path: the mesh barely distorts; remeshing (refinement at the
+                                  # cylinder, contact collapses that restart the relaxation) kept the
+                                  # quasi-static steps from converging
 
 [solver]
 contact_angle_deg = 90.0
