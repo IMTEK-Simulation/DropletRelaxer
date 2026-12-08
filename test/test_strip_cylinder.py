@@ -254,3 +254,21 @@ def test_cylinder_force_equals_minus_energy_derivative():
     F = res[0.0][1]
     assert F[2] == pytest.approx(-dEdz, rel=0.03)
     assert abs(F[0]) < 2e-3 * abs(F[2]) and F[1] == 0.0          # symmetric: no lateral force
+
+
+def test_no_wetted_loop_without_contact_or_frames():
+    # analysis helpers: an obstacle far from the liquid has no wetted loop (strip and
+    # droplet), and an empty frame table prints nothing
+    from DropletRelaxer.analysis import format_frame_table, wetted_loop_indices
+    from DropletRelaxer.config import Config
+    from DropletRelaxer.mesh import make_start_mesh
+    from DropletRelaxer.strip import make_strip_start_mesh
+
+    assert format_frame_table([]) == ""
+    cfg = _strip_cfg()
+    v, t, b, p = make_strip_start_mesh(cfg.mesh)
+    assert wetted_loop_indices(cfg, v, t, np.array([0.0, 0.0, 1e4]), p) is None
+    drop = Config()
+    v, t, b = make_start_mesh(drop.mesh)
+    assert wetted_loop_indices(drop, v, t, np.array([0.0, 0.0, 1e4])) is None
+    assert wetted_loop_indices(drop, v, t, None) is None

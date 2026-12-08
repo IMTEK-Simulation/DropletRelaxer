@@ -170,20 +170,22 @@ def collapse(verts, tris, boundary_idx, periodic, min_len, center=None, zone_rad
     ring = np.asarray(boundary_idx, dtype=np.int64)
     n_ring = len(ring)
     seam = np.r_[periodic.masters, periodic.slaves]
-    if center is None:
-        zone = np.zeros(len(verts), dtype=bool)
-    else:
-        zone = _axis_distance(verts, center) < zone_radius
+    # (length, True: freeze the zone / False: freeze everything outside it); the
+    # zone is measured on the CURRENT mesh of each pass, because a pass renumbers
     passes = []
     if min_len > 0:
-        passes.append((min_len, zone))
+        passes.append((min_len, True))
     if center is not None and zone_min_len is not None:
-        passes.append((zone_min_len, ~zone))
-    for length, frozen in passes:
+        passes.append((zone_min_len, False))
+    for length, freeze_zone in passes:
+        if center is None:
+            zone = np.zeros(len(verts), dtype=bool)
+        else:
+            zone = _axis_distance(verts, center) < zone_radius
+        frozen = zone if freeze_zone else ~zone
         keep = np.r_[ring, seam, np.flatnonzero(frozen)].astype(np.int64)
         verts, tris, keep = collapse_short_edges(verts, tris, keep, length)
         ring, seam = keep[:n_ring], keep[n_ring:n_ring + len(seam)]
-        zone = np.zeros(len(verts), dtype=bool) if center is None else _axis_distance(verts, center) < zone_radius
     new = Periodicity.from_mesh(verts, tris, ring, periodic.width)
     # then the edges at the seams
     return collapse_seam(verts, tris, ring, new, min_len, center=center, zone_radius=zone_radius,

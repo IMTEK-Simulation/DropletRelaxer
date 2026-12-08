@@ -13,16 +13,42 @@ import numpy as np
 
 from ..config import ConfigError, apply_volume_scale, loads, parse_override
 from .frame import Frame, RunInfo, readonly
-from .schema import FIELD_ARRAYS, GROUP, POLYGONS, RAGGED
+from .schema import FIELD_ARRAYS, FORMAT_VERSION, GROUP, POLYGONS, RAGGED
 
 # a restart may only change how long the run goes and what is written
 RESTART_OVERRIDABLE = ("solver.n_iterations", "output.")
 
 
+class RunFileError(OSError):
+    """The file is missing, not HDF5, truncated, not a DropletRelaxer run file,
+    or written in a newer layout than this reader knows. An OSError, so code
+    that waits for a file being created (follow mode) keeps catching it.
+
+    Follow mode cannot tell a truncated file from one that is still growing:
+    HDF5 opens a truncated copy in SWMR mode, and reading its broken metadata
+    can then hang inside the library. Truncation is detected in the normal
+    (non-follow) mode only."""
+
+
 class RunFile:
     def __init__(self, path, follow=False):
         self.path = path
-        self.f = h5py.File(path, "r", swmr=follow) if follow else h5py.File(path, "r")
+        try:
+            self.f = h5py.File(path, "r", swmr=follow) if follow else h5py.File(path, "r")
+        except FileNotFoundError:
+            raise RunFileError(f"{path}: no such file") from None
+        except OSError as err:
+            raise RunFileError(f"{path}: not a readable HDF5 file ({err})") from None
+        try:
+            version = int(self.f[GROUP].attrs["format_version"])
+        except KeyError:
+            self.f.close()
+            raise RunFileError(f"{path}: not a DropletRelaxer run file (no /{GROUP} group "
+                               "with a format_version)") from None
+        if version > FORMAT_VERSION:
+            self.f.close()
+            raise RunFileError(f"{path}: written in run-file format {version}; this version of "
+                               f"DropletRelaxer reads format {FORMAT_VERSION} and older -- update it")
         self.follow = follow
         self._run_info = None
         self._n_follow = 0

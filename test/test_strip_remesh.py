@@ -4,6 +4,7 @@ with remeshes (restart included)."""
 import numpy as np
 import pytest
 
+from DropletRelaxer import _fast
 from DropletRelaxer import strip_remesh
 from DropletRelaxer.energy import area_and_grad, volume_zflux_and_grad
 from DropletRelaxer.strip import Periodicity, make_strip_start_mesh
@@ -170,3 +171,67 @@ def test_seam_collapse_merges_pairs_and_pulls_in_near_vertices():
     assert np.array_equal(v3[b3], v2[b2])                    # contact lines untouched
     V2, V3 = volume_zflux_and_grad(v2, t2)[0], volume_zflux_and_grad(v3, t3)[0]
     assert V3 == pytest.approx(V2, rel=2e-2)
+
+
+def test_driver_strip_collapse_branches():
+    # Driver._remesh_strip on its own: a collapse that finds nothing switches further
+    # collapse checks off, a contact collapse that finds nothing reports no remesh and
+    # blocks the trigger for a while, a collapse on a refined mesh removes triangles.
+    from DropletRelaxer.config import apply_volume_scale
+    from DropletRelaxer.driver import Driver
+    from DropletRelaxer.mesh import resolve_volume_scale
+    from test_driver import Recorder
+    from test_strip_cylinder import _strip_cfg
+
+    cfg = _strip_cfg()
+    cfg.mesh.remesh_enabled = True
+    cfg.mesh.remesh_min_edge_ratio = 0.05
+    cfg = apply_volume_scale(cfg, resolve_volume_scale(cfg.mesh))
+    v, t, b, p = make_strip_start_mesh(cfg.mesh)
+    L0 = float(np.linalg.norm(v[t[:, 1]] - v[t[:, 0]], axis=1).mean())
+    rec = Recorder()
+    d = Driver(cfg, sinks=[rec])
+    d.cfg, d.periodic = cfg, p
+    center = np.array(cfg.obstacle.center_start)
+
+    v1, t1, b1, kind = d._remesh_strip("collapse", v, t, b, center, L0, it=100)
+    assert kind == "collapse" and len(t1) == len(t) and d.collapse_exhausted
+    assert any("no safe collapses found" in e.message for e in rec.events)
+
+    v2, t2, b2, kind = d._remesh_strip("contact_collapse", v, t, b, center, L0, it=200)
+    assert kind is None and len(t2) == len(t)
+    assert d.cc_block_until == 200 + 10 * cfg.mesh.remesh_check_every
+
+    vr, tr, br, pr = strip_remesh.refine(v, t, b, p, 0.4 * L0, None, 0.0, None)
+    d.periodic, d.collapse_exhausted = pr, False
+    cfg.mesh.remesh_min_edge_ratio = 0.6
+    v3, t3, b3, kind = d._remesh_strip("collapse", vr, tr, br, center, L0, it=300)
+    assert kind == "collapse" and len(t3) < len(tr) and not d.collapse_exhausted
+    assert_periodic_mesh(v3, t3, b3, d.periodic)
+    assert any("strip collapse at iteration 300" in e.message for e in rec.events)
+
+
+@pytest.mark.skipif(not _fast.numba_available(), reason="requires Numba")
+def test_strip_collapse_in_and_outside_the_zone_is_the_same_on_both_backends():
+    # Regression: the second pass (inside the cylinder zone) froze vertices from a
+    # mask built for the mesh BEFORE the first pass had renumbered it: an
+    # IndexError on the NumPy kernels, an unchecked out-of-range access on Numba.
+    from DropletRelaxer.config import apply_volume_scale
+    from DropletRelaxer.mesh import resolve_volume_scale
+    from test_strip_cylinder import _strip_cfg
+    cfg = _strip_cfg()
+    cfg = apply_volume_scale(cfg, resolve_volume_scale(cfg.mesh))
+    v, t, b, p = make_strip_start_mesh(cfg.mesh)
+    L0 = float(np.linalg.norm(v[t[:, 1]] - v[t[:, 0]], axis=1).mean())
+    v, t, b, p = strip_remesh.refine(v, t, b, p, 0.4 * L0, None, 0.0, None)
+    c = np.array(cfg.obstacle.center_start)
+    out = []
+    for native in (True, False):
+        with _fast.kernel_mode(native=native):
+            out.append(strip_remesh.collapse(v.copy(), t.copy(), b.copy(), p, 0.6 * L0, center=c,
+                                             zone_radius=2.5 * cfg.obstacle.radius, zone_min_len=0.3 * L0))
+    (va, ta, ba, pa), (vb, tb, bb, pb) = out
+    assert len(ta) < len(t)
+    assert np.array_equal(ta, tb) and np.array_equal(ba, bb) and np.array_equal(va, vb)
+    assert np.array_equal(pa.masters, pb.masters) and np.array_equal(pa.slaves, pb.slaves)
+    assert_periodic_mesh(va, ta, ba, pa)

@@ -15,3 +15,4 @@ dist/
 *.egg-info/
 _version.py
 .characterization/
+.hypothesis/
