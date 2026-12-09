@@ -6,9 +6,11 @@
 # (radius 100, axis at z = 125) dips about 11 sigma into the ridge (half
 # width and height ~36 sigma) and is dragged quasi-statically in x.
 #
-# Expected: Fx = 0 in every step, up to the numerical floor of the mesh
-# (about 0.02 epsilon/sigma with strip_n_across = 32). A path of 10 sigma
-# is enough; there is nothing periodic to resolve.
+# Expected: Fx = 0 in every step. With the mirror-symmetric start mesh
+# (mesh.strip_symmetric, default) and no remeshing it is zero to rounding;
+# the earlier, handed mesh gave a constant spurious Fx of about 0.01-0.02
+# epsilon/sigma. A path of 10 sigma is enough; there is nothing periodic
+# to resolve.
 #
 #     droplet-relax run examples/md/strip_smooth.toml -o smooth.vtkhdf
 #     droplet-view smooth.vtkhdf

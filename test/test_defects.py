@@ -261,4 +261,7 @@ def test_ridge_moves_over_a_hydrophilic_stripe():
     ev = DropletProblem(x, t, b, cfg.solver, None, V_target=cfg.mesh.target_volume, defects=cfg.defects,
                         native=True, periodic=p).evaluate(x.copy(), None, 1)
     exact = -cfg.solver.gamma_lv * np.cos(np.radians(30.0)) * 100.0 * 16.0
-    assert ev.energies["defects"] == pytest.approx(exact, rel=1e-6)
+    # the contact line rests in the outermost part of the transition (42.6 .. 43.4,
+    # where the energy flattens; the indicator is still ~5e-3 there), whose share
+    # of the integral is ~1e-6 and depends on the mesh
+    assert ev.energies["defects"] == pytest.approx(exact, rel=1e-5)

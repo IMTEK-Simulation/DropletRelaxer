@@ -7,6 +7,7 @@ SWMR mode and `refresh()` picks up frames appended by a running solver.
 """
 
 import json
+import tomllib
 
 import h5py
 import numpy as np
@@ -122,7 +123,14 @@ class RunFile:
             if not (key == RESTART_OVERRIDABLE[0] or key.startswith(RESTART_OVERRIDABLE[1])):
                 raise ConfigError(f"'{key}' cannot change at a restart (only solver.n_iterations and output.*); "
                                   "start a new run instead")
-        return loads(self.config_text(), restart_overrides)
+        text = self.config_text()
+        cfg, table = loads(text, restart_overrides)
+        if "strip_symmetric" not in tomllib.loads(text).get("mesh", {}):
+            # written before mesh.strip_symmetric existed: the run used the
+            # earlier (handed) strip mesh, whose triangulation also sets the
+            # volume scale; a restart must rebuild the same
+            cfg.mesh.strip_symmetric = False
+        return cfg, table
 
     def run_info(self):
         """RunInfo of the run (effective config, start mesh, roughness field)."""

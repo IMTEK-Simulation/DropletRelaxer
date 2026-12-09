@@ -55,6 +55,22 @@ class MeshConfig:
     default learning_rate is too large for the volume penalty (as for a
     droplet with very few rings) and the relaxation diverges."""
 
+    strip_symmetric: bool = True
+    """geometry = "strip": start mesh mirror symmetric about the ridge centre
+    (x -> -x maps vertices and triangles onto themselves), so a symmetric
+    setup (smooth substrate, cylinder over the ridge centre) gives a
+    symmetric result: Fx = 0 to rounding. False: the earlier mesh, which
+    differs from its mirror image in two triangles per pair of rows at the
+    contact line on +x; its handedness shows as a constant spurious force on
+    the obstacle (Fx = +0.011 on a smooth substrate at gamma_lv = 0.88,
+    W = 50, strip_n_across = 32) and a 0.1 % offset of the contact lines.
+    Only the START mesh is symmetric: remeshing (refinement, collapses) does
+    not keep the symmetry, so set mesh.remesh_enabled = false where the
+    symmetry matters (short paths). The volume scale of the start mesh
+    depends on its triangulation, so a strip run from before this switch is
+    reproduced with false (run files without this key are read with false,
+    so their restarts continue them unchanged)."""
+
     mesh_type: str = "disk"
     """"disk": quasi-uniform concentric-ring mesh, valence 6 everywhere
     (recommended; see mesh.py:make_disk_cone). "polar": the original

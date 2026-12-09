@@ -119,3 +119,15 @@ bit-identically.
   (W = 50 sigma, 100000 sigma^3, gamma_lv = 0.88, cylinder R = 100 at
   z = 125): a smooth substrate and an fcc (111) substrate as a wave of
   wavelength 0.54 sigma with an amplitude scan.
+- Periodic strip: the start mesh is mirror symmetric about the ridge centre
+  (`mesh.strip_symmetric = true`, new default; `false` gives the earlier
+  mesh, and run files from before are read with it). The earlier mesh was
+  handed, which gave a constant spurious sideways force on a cylinder over
+  a smooth ridge. Strip runs change at the discretization level.
+- Fix (cylinder wetting): a set of wetted vertices too small to form a
+  patch is no longer treated as wetted (as for the sphere), and when two
+  components of the contact zone have the same largest size both are kept
+  instead of the one with the lower label. Both broke the mirror symmetry
+  (Fx = -0.02 instead of 0 for a cylinder over a smooth ridge) and slowed
+  the relaxation down: the cylinder over the MD-size ridge now settles in
+  1800 instead of 14800 iterations.

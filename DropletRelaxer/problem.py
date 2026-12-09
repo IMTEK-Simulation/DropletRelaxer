@@ -256,6 +256,13 @@ class DropletProblem:
                 if bnd is not None:
                     tri_w = np.where(wet[tris].all(axis=1), 0.0, 1.0)
                     wetted_loop = bnd.ravel()
+            if tri_w is None:
+                # no patch (too few vertices or no whole triangle): nothing is
+                # held on the cylinder, as for the sphere below. Keeping such a
+                # set would treat a lone vertex as wetted, and on a symmetric
+                # mesh the largest-component choice between equal candidates
+                # picks one side (the lower label) and breaks the symmetry.
+                wet = None
         elif use_wetting:
             wet = compute_wetted_set(verts, tris, sphere_center, obstacle_cfg.radius,
                                      obstacle_cfg.wetting_snap_distance, edges)

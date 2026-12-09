@@ -287,3 +287,70 @@ def test_strip_relaxes_to_the_circular_arc(angle):
     assert np.median(f.curvature[inner]) == pytest.approx(1 / (2 * R), rel=5e-3)
     assert np.max(np.abs(f.curvature[inner] * 2 * R - 1)) < 0.1
     assert res["volume"] == pytest.approx(130000.0, rel=0.02)
+
+
+# -- mirror symmetry (MeshConfig.strip_symmetric) ------------------------------------------
+
+def _mirror_map(v):
+    from scipy.spatial import cKDTree
+    d, idx = cKDTree(v).query(v * [-1.0, 1.0, 1.0])
+    assert d.max() < 1e-12 * np.abs(v).max()
+    return idx
+
+
+@pytest.mark.parametrize("n_across, ny", [(12, 8), (16, 10), (33, 20)])
+def test_the_symmetric_strip_mesh_is_its_own_mirror_image(n_across, ny):
+    meshes = {sym: make_strip(n_across, ny, symmetric=sym) for sym in (False, True)}
+    for sym, (v, t, b, m, s) in meshes.items():
+        idx = _mirror_map(v)
+        T = {tuple(sorted(r)) for r in t.tolist()}
+        unmatched = len(T - {tuple(sorted(idx[list(r)])) for r in t.tolist()})
+        assert unmatched == (0 if sym else 2 * ny)        # the earlier mesh: two per pair of rows
+        n = cross3(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+        assert np.all(n[:, 2] > 0)                       # still oriented outward
+    (va, ta, ba, ma, sa), (vb, tb, bb, mb, sb) = meshes[False], meshes[True]
+    assert np.array_equal(va, vb) and len(ta) == len(tb)  # same vertices, other diagonals at u = +1
+    assert np.array_equal(ba, bb) and np.array_equal(ma, mb) and np.array_equal(sa, sb)
+    assert Config().mesh.strip_symmetric is True
+
+
+def test_a_cylinder_over_a_smooth_ridge_feels_no_sideways_force():
+    # a symmetric setup must give a symmetric result: with the symmetric mesh the
+    # sideways force vanishes to rounding; the earlier, handed mesh shows a
+    # spurious constant one
+    from DropletRelaxer.driver import Driver
+    from test_driver import Recorder
+    out = {}
+    for sym in (True, False):
+        cfg = strip_cfg(strip_symmetric=sym, strip_width=50.0, target_volume=100000.0, strip_n_across=16)
+        cfg.obstacle.enabled = True
+        cfg.obstacle.radius = 100.0
+        cfg.obstacle.center_start = cfg.obstacle.center_end = (0.0, 0.0, 125.0)
+        cfg.solver.n_iterations = 20000
+        rec = Recorder()
+        Driver(cfg, sinks=[rec]).run()
+        f = rec.frames[-1]
+        assert f.converged
+        out[sym] = f
+    f = out[True]
+    x = f.verts[f.boundary_idx, 0]
+    assert abs(f.force[0]) < 1e-9 * abs(f.force[2])
+    assert x.min() == pytest.approx(-x.max(), rel=1e-12)
+    assert abs(out[False].force[0]) > 2e-5 * abs(out[False].force[2])   # measured 9.6e-5
+
+
+def test_equal_halves_of_the_contact_zone_are_both_wetted():
+    # two mirror-image bands of the ridge within the snap distance of a cylinder
+    # above it: the "largest component" is a tie and both halves are kept
+    from DropletRelaxer.mesh import unique_edges
+    from DropletRelaxer.wetting import compute_wetted_set_cylinder
+    v, t, b, p = make_strip_start_mesh(strip_cfg(strip_n_across=24).mesh)
+    xs = np.abs(v[:, 0])
+    x0 = np.sort(np.unique(np.round(xs, 9)))[len(np.unique(np.round(xs, 9))) // 2]
+    k = np.argmin(np.abs(xs - x0))
+    center = np.array([0.0, 0.0, 3.0 * np.abs(v).max()])
+    radius = float(np.hypot(v[k, 0], v[k, 2] - center[2]))       # passes through the band |x| = x0
+    wet = compute_wetted_set_cylinder(v, t, center, radius, 0.25 * np.ptp(v[:, 0]) / 24, unique_edges(t), p)
+    idx = _mirror_map(v)
+    assert wet.any() and np.array_equal(wet, wet[idx])
+    assert (v[wet, 0] < 0).any() and (v[wet, 0] > 0).any()

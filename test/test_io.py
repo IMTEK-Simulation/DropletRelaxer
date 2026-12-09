@@ -323,3 +323,28 @@ def test_ctrl_c_writes_a_checkpoint_and_the_restart_equals_the_uninterrupted_run
             if f.iteration in by_iteration:
                 ref = by_iteration[f.iteration]
                 assert_frames_equal(ref, replace(f, index=ref.index))
+
+
+def test_a_strip_run_file_from_before_strip_symmetric_keeps_the_handed_mesh(tmp_path):
+    # run files written before MeshConfig.strip_symmetric existed have no such key:
+    # they are read with the earlier mesh, so a restart rebuilds what the run used
+    from test_strip import strip_cfg
+    cfg = strip_cfg(strip_symmetric=False)
+    cfg.solver.n_iterations = 50
+    path = str(tmp_path / "old.vtkhdf")
+    Driver(cfg, sinks=[H5Writer(path)]).run()
+    with h5py.File(path, "r+") as f:
+        d = f["DropletRelaxer/config_toml"]
+        text = d[()].decode() if isinstance(d[()], bytes) else d[()]
+        old = "\n".join(line for line in text.splitlines() if not line.startswith("strip_symmetric")) + "\n"
+        assert old != text
+        del f["DropletRelaxer/config_toml"]
+        f["DropletRelaxer/config_toml"] = old
+    with RunFile(path) as rf:
+        assert rf.config()[0].mesh.strip_symmetric is False
+    current = strip_cfg()                               # a file written now stores the key
+    current.solver.n_iterations = 50
+    new = str(tmp_path / "new.vtkhdf")
+    Driver(current, sinks=[H5Writer(new)]).run()
+    with RunFile(new) as rf:
+        assert rf.config()[0].mesh.strip_symmetric is True
