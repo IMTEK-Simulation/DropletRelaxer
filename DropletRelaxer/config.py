@@ -493,9 +493,11 @@ class DefectConfig:
     A scenario lists any number of them as [[defects]] tables; they add up
     (where two overlap, both changes of cos(theta) apply). Lengths are in the
     same physical units as the obstacle positions, NOT rescaled with the
-    mesh. On the periodic strip only stripes and waves along y
-    (angle_deg = 90) are allowed: anything else would not repeat with the
-    cell."""
+    mesh. On the periodic strip only what repeats with the cell is allowed:
+    stripes along y (angle_deg = 90) and waves whose period along y,
+    wavelength / |cos(angle_deg)|, goes a whole number of times into
+    MeshConfig.strip_width (any wave along y does). Several waves at 0, 60
+    and 120 deg with a common crest point make a hexagonal pattern."""
 
     shape: str = "disc"
     """"disc": a circular spot (centre center_xy, radius `radius`).
@@ -863,9 +865,21 @@ def check_choices(cfg):
                 raise ConfigError(f"defects[{k}]: a wave from {d.contact_angle_deg} deg on a "
                                   f"{cfg.solver.contact_angle_deg} deg wall would need cos(theta) = "
                                   f"{2 * k0 - kd:.3f} half way between the crests (outside [-1, 1])")
-        if cfg.mesh.geometry == "strip" and not (d.shape in ("stripe", "wave") and d.angle_deg % 180.0 == 90.0):
-            raise ConfigError(f"defects[{k}]: on the periodic strip only stripes and waves along y "
-                              f"(shape = 'stripe' or 'wave', angle_deg = 90) repeat with the cell")
+        if cfg.mesh.geometry == "strip":
+            along_y = d.angle_deg % 180.0 == 90.0
+            if d.shape == "wave" and not along_y:
+                # the wave repeats with the cell if W fits a whole number of its periods in y
+                period_y = d.wavelength / abs(math.cos(math.radians(d.angle_deg)))
+                n = cfg.mesh.strip_width / period_y
+                if abs(n - round(n)) > 1e-6 * max(1.0, n) or round(n) < 1:
+                    m = max(1, round(n))
+                    raise ConfigError(f"defects[{k}]: an oblique wave on the periodic strip must repeat with the "
+                                      f"cell: its period along y, wavelength / |cos(angle_deg)| = {period_y:.6g}, "
+                                      f"goes {n:.6g} times into strip_width = {cfg.mesh.strip_width:g} "
+                                      f"(a whole number is needed, e.g. strip_width = {m * period_y:.9g})")
+            elif not (d.shape in ("stripe", "wave") and along_y):
+                raise ConfigError(f"defects[{k}]: on the periodic strip only stripes along y (angle_deg = 90) "
+                                  f"and waves that repeat with the cell are allowed")
 
 
 def loads(text, overrides=()):

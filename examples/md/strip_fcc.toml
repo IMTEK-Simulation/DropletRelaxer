@@ -1,34 +1,48 @@
 # MD comparison, case 2: crystalline LJ substrate, fcc (111) on top
 # (LAMMPS: lattice fcc 1.12246204831 orient x -1 1 0 orient y -1 -1 2
-# orient z 1 1 1, units lj: reduced density, a = 1.527 sigma, nearest
-# neighbours d = 1.080 sigma). Same geometry as strip_smooth.toml.
+# orient z 1 1 1, units lj: reduced density, a = 1.527435 sigma, nearest
+# neighbours d = a / sqrt(2) = 1.080060 sigma along x).
 #
-# A straight contact line along y feels only the y average of the lattice
-# corrugation: rows of atoms projected on x repeat every d/2 = 0.540 sigma,
-# so the substrate is a wave with crest lines along y and wavelength
-# 0.54003 sigma. Its amplitude, from the LJ potential of the top five layers
-# at the height of the first fluid layer (h = 1.0 .. 1.1 sigma):
-# delta cos(theta) ~ 0.007 .. 0.0014 (theta = 90 +- 0.1 .. 0.4 deg). The
-# pinning threshold of the ridge is roughly lambda / (2 pi R) ~ 0.0024, i.e.
-# in that range: scan the amplitude, crest angle = arccos(delta cos theta):
+# The top layer is a triangular lattice of atoms. Its wettability is
+# modelled by the three waves of that lattice, one per row direction
+# (0, 60 and 120 deg, i.e. the nearest-neighbour directions), crest lines
+# through the atoms, wavelength = row spacing = d sqrt(3) / 2 = 0.935359
+# sigma. Together:
 #
-#     delta cos   0.001    0.002     0.005     0.01      0.02      0.05
+#     cos(theta)(x, y) = cos(theta_0) + delta * sum_i cos(k_i . (r - r_atom))
+#
+# with the sum between -1.5 (centre of a triangle of atoms) and 3 (on an
+# atom): delta is the amplitude of ONE wave, contact_angle_deg its crest
+# angle, arccos(delta) on a 90 deg wall.
+#
+# Periodicity: the pattern repeats along y every sqrt(3) d = 1.870718
+# sigma, so the cell must hold a whole number of those: strip_width =
+# 27 * 1.870718 = 50.509395 (26: 48.638677). The 0 deg wave (crests along
+# x) has period 0.935 in y, the others 1.871; the run refuses a width that
+# does not fit.
+#
+# Resolution: a STRAIGHT contact line along y averages every one of the
+# three waves to zero (none of them is constant along y). Pinning comes
+# only from the line following the pattern on the scale of the atoms, so
+# the contact-line vertices must be much closer than the period along y:
+# with strip_n_across = 32 they are 2.3 sigma apart (more than one period)
+# and the line cannot resolve the lattice at all.
+#
+# Amplitude scan (all three waves together, e.g. delta = 0.005):
+#
+#     droplet-relax run examples/md/strip_fcc.toml -o fcc_hex.vtkhdf \
+#         --set defects.0.contact_angle_deg=89.71352 \
+#         --set defects.1.contact_angle_deg=89.71352 \
+#         --set defects.2.contact_angle_deg=89.71352
+#
+#     delta       0.001    0.002     0.005     0.01      0.02      0.05
 #     crest deg   89.9427  89.88541  89.71352  89.42703  88.85401  87.13402
-#
-#     droplet-relax run examples/md/strip_fcc.toml -o fcc_0.005.vtkhdf
-#     droplet-relax run examples/md/strip_fcc.toml -o fcc_0.01.vtkhdf \
-#         --set defects.0.contact_angle_deg=89.42703
-#
-# Above the threshold the ridge sticks and slips once per wavelength; the
-# largest holding force is about 2 W gamma delta_cos = 88 delta_cos
-# epsilon/sigma. The path covers the run-in (until the ridge first slips)
-# and several periods; steps of lambda/10.
 
 [mesh]
 geometry = "strip"
-strip_width = 50.0
+strip_width = 50.509395260        # 27 periods of the lattice along y (MD box: check!)
 target_volume = 100000.0          # per cell, sigma^3
-strip_n_across = 32               # edges ~3.3 sigma; the wave integral along y is exact on any edge
+strip_n_across = 32
 remesh_enabled = false            # short path: the mesh barely distorts; remeshing (refinement at the
                                   # cylinder, contact collapses that restart the relaxation) kept the
                                   # quasi-static steps from converging
@@ -45,17 +59,31 @@ center_end = [5.0, 0.0, 125.0]
 wetting_contact_angle_deg = 90.0
 
 [quasi]
-step = 0.054                      # lambda / 10
+step = 0.0935359                  # one tenth of the row spacing
 
 [roughness]
 enabled = false
 
 [[defects]]
 shape = "wave"
-center_xy = [0.0, 0.0]            # a crest line through x = 0
-angle_deg = 90.0                  # crest lines along y
-wavelength = 0.54003              # d/2, rows of the (111) layer projected on x
-contact_angle_deg = 89.71352      # crest: cos(theta) = 0.005
+center_xy = [0.0, 0.0]            # an atom at the origin: all crests meet there
+angle_deg = 0.0                   # crest lines along x (rows of nearest neighbours)
+wavelength = 0.935359171
+contact_angle_deg = 89.71352      # delta = 0.005
+
+[[defects]]
+shape = "wave"
+center_xy = [0.0, 0.0]
+angle_deg = 60.0
+wavelength = 0.935359171
+contact_angle_deg = 89.71352
+
+[[defects]]
+shape = "wave"
+center_xy = [0.0, 0.0]
+angle_deg = 120.0
+wavelength = 0.935359171
+contact_angle_deg = 89.71352
 
 [viewer]
 curvature_clim = [0.0, 0.1]

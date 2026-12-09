@@ -131,3 +131,8 @@ bit-identically.
   (Fx = -0.02 instead of 0 for a cylinder over a smooth ridge) and slowed
   the relaxation down: the cylinder over the MD-size ridge now settles in
   1800 instead of 14800 iterations.
+- Periodic strip: waves at any angle are allowed if they repeat with the
+  cell (W a whole number of periods along y), e.g. three waves at 0, 60
+  and 120 deg for the triangular lattice of an fcc (111) layer.
+  `examples/md/strip_fcc.toml` now uses that hexagonal pattern; the single
+  y-averaged wave moved to `examples/md/strip_fcc_rows.toml`.

@@ -229,13 +229,32 @@ ridge and drags it 30 units sideways in quasi-static steps.
 ## Defects on the strip {#sec-strip-defects}
 
 Chemical defects (@sec-anomaly-theory) work on the strip if they repeat
-with the cell: stripes and waves along $y$ (`shape = "stripe"` or
-`"wave"`, `angle_deg = 90`), for example a missing row of particles;
-anything else is refused when the
-scenario is loaded. Their field $\mathbf P = F(d)\,\mathbf m$ points along
+with the cell: stripes along $y$ (`shape = "stripe"`, `angle_deg = 90`),
+for example a missing row of particles, and waves whose period along $y$,
+$\lambda/|\cos\varphi|$ for crest lines at the angle $\varphi$ to the
+$x$-axis, goes a whole number of times into $W$ (every wave along $y$
+does); anything else is refused when the scenario is loaded. The field
+$\mathbf P = F(d)\,\mathbf m$ of a stripe or wave along $y$ points along
 $x$, so nothing flows through the two seam segments of the contact-line
-polygon, and the polygon integral is the integral over the wetted part of
-the cell. Several stripes add up.
+polygon. An oblique wave has a flux through them, but the two segments are
+translates of each other by $W$, run in opposite directions and see the
+same field, so their fluxes cancel, and so do their contributions to the
+gradient once the slaves are folded onto the masters. Either way the
+polygon integral is the integral over the wetted part of the cell. Several
+defects add up.
+
+**A hexagonal pattern.** Three waves with crest lines at $0^\circ$,
+$60^\circ$ and $120^\circ$ through a common point give the wettability
+of a triangular lattice of atoms (the top layer of an fcc (111) surface),
+$\cos\theta = \cos\theta_0 + \delta\sum_{i=1}^{3}\cos(\mathbf k_i\cdot
+(\mathbf r-\mathbf r_0))$, largest on the atoms (sum $3$) and smallest in
+the centres of the triangles (sum $-3/2$); $\lambda$ is the row spacing
+$\sqrt3\,d/2$ for the nearest-neighbour distance $d$, and the pattern
+repeats along $y$ every $\sqrt3\,d$, which fixes the admissible widths
+(`examples/md/strip_fcc.toml`). None of the three waves is constant along
+$y$, so a *straight* contact line along $y$ averages all of them to zero:
+the pattern pins only a line that follows it on the scale of $\lambda$,
+which needs contact-line vertices well below $\lambda$ apart.
 
 Checked (`test/test_defects.py`): a ridge next to a hydrophilic stripe
 ($30^\circ$ on a $90^\circ$ wall) moves over it until the stripe is wetted
