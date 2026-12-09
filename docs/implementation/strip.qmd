@@ -17,6 +17,34 @@ are nearly equilateral. There are `strip_n_across` columns across, and the
 number of rows follows from $W$. The cross section ($x$ and $z$) is then
 rescaled so that the cell holds `target_volume`; $W$ is not rescaled.
 
+**Mirror symmetry.** The vertices lie symmetrically about the ridge centre
+$x=0$. Two neighbouring rows are joined into triangles from $A$ to $B$;
+where the next points of both rows coincide (only at the contact line B)
+the join has to choose one of two diagonals. With `strip_symmetric = true`
+(the default) it chooses the mirror image of the join at A, so the
+triangulation maps onto itself under $x \to -x$. A symmetric setup then
+gives a symmetric result: for a cylinder over the centre of a ridge on a
+smooth substrate the sideways force is zero to rounding
+($|F_x| \approx 10^{-15}$). The earlier mesh (`strip_symmetric = false`)
+differs from its mirror image in two triangles per pair of rows; that
+handedness shows up as a constant spurious force on the obstacle,
+$F_x = +0.011$ for $\gamma = 0.88$, $W = 50$, $V = 10^5$ and
+`strip_n_across = 32` (about $2\cdot10^{-4}$ of the vertical force), and
+the two contact lines are offset by $0.1\,\%$ of the ridge width. That is
+below anything physical in most runs, but it is the floor of a friction
+measurement, which is why the symmetric mesh is the default.
+
+Limitations: only the *start* mesh is symmetric. Remeshing (Rivara
+refinement, collapses, @sec-strip-remeshing) works through edges in an
+order that does not respect the mirror, so a remeshed mesh is in general
+no longer symmetric; where the symmetry matters (a short quasi-static path
+on which the mesh barely distorts) switch remeshing off. The cell volume of
+the start mesh, and hence the volume scale, depends on the diagonals, so
+the two settings give slightly different runs (differences at the
+discretization level); a run file written before the switch existed is
+read with `strip_symmetric = false`, and its restart continues the
+original run.
+
 The cell is an open surface with four boundary pieces: the contact lines A
 ($x<0$) and B ($x>0$) on the substrate, and the *seams* $y=0$ and $y=W$
 where the periodic surface is cut. Every seam vertex on $y=0$ (a *master*
@@ -147,6 +175,11 @@ are the penalties of @eq-sphere-penalty with that distance.
 **Wetted patch.** A vertex within the snap distance of the cylinder is
 wetted, as for the sphere; the patch is the largest connected component *on
 the periodic surface* (`DropletRelaxer.wetting.compute_wetted_set_cylinder`).
+If several components share the largest size, all of them are kept: on a
+symmetric state the contact zone can come in two equal halves, and picking
+one would break the symmetry. As for the sphere, a set too small to form a
+patch (fewer than `wetting_min_patch_vertices` vertices, or no whole
+triangle) is not treated as wetted at all.
 It is usually a band across the cell, which the seams cut into pieces. The
 contact line is therefore kept as the set of directed boundary edges of the
 patch (each oriented like its wetted triangle), not as one ordered loop;
@@ -303,9 +336,10 @@ the uninterrupted run bit for bit.
 ## Display
 
 The viewer draws the two contact lines as open lines, centres the camera
-on the cell, and draws `strip_images` cell widths of translucent periodic
-copies on each side (`[viewer]` table; default $0.5$: the copies are cut by
-clipping planes at $y=-W/2$ and $y=3W/2$). The copies use the cell's mesh
+on the cell, and can draw `strip_images` cell widths of translucent periodic
+copies on each side (`[viewer]` table; default $0$: only the cell that is
+computed; with $0.5$ the copies are cut by clipping planes at $y=-W/2$ and
+$y=3W/2$). The copies use the cell's mesh
 and follow every frame. The cylinder is drawn closed over the cell and its
 copies, its contact lines without the seam edges. With `strip_closure`
 the liquid is closed for display only: a grey base on the substrate (the

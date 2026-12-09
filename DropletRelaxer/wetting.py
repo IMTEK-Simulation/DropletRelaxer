@@ -254,7 +254,9 @@ def compute_wetted_set_cylinder(verts, tris, center, radius, snap_distance, edge
     """Like compute_wetted_set, for the cylinder: |distance from the axis -
     radius| < snap_distance, restricted to the largest connected component of
     the PERIODIC surface (the seam is folded: a master is connected to the
-    neighbours of its slave, and a slave belongs to its master's component)."""
+    neighbours of its slave, and a slave belongs to its master's component).
+    Several components of the same largest size are all kept (a symmetric
+    state can have two equal halves; see MeshConfig.strip_symmetric)."""
     from .obstacle import cylinder_offset
     gap = np.linalg.norm(cylinder_offset(verts, center), axis=1) - radius
     near = np.abs(gap) < snap_distance
@@ -266,8 +268,11 @@ def compute_wetted_set_cylinder(verts, tris, center, radius, snap_distance, edge
     graph = sp.coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n))
     _, labels = connected_components(graph, directed=False)
     labels[periodic.slaves] = labels[periodic.masters]
-    best = np.bincount(labels[near]).argmax()
-    return near & (labels == best)
+    # every component of the largest size: on a mirror-symmetric state the
+    # patch can come in two equal halves, and picking one (argmax: the lower
+    # label) would break the symmetry
+    counts = np.bincount(labels[near], minlength=n)
+    return near & (counts == counts.max())[labels]
 
 
 def wetted_boundary_edges(wetted_mask, tris):

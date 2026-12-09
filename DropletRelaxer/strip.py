@@ -190,11 +190,20 @@ def _n_rows(n_across, width_nat):
     return max(4, 2 * int(round(width_nat / dy / 2.0)))
 
 
-def make_strip(n_across, ny, half_width=1.0, height=0.8):
+def make_strip(n_across, ny, half_width=1.0, height=0.8, symmetric=False):
     """Ridge on a unit cell 0 <= y <= 1 (scaled later): rows of vertices along
     y, x = half_width * u, z = height * (1 - u^2), contact lines at
     u = -1 (A) and u = +1 (B). Returns (verts, tris, boundary_idx, masters,
-    slaves); the triangles are oriented with the normal pointing up/outward."""
+    slaves); the triangles are oriented with the normal pointing up/outward.
+
+    The vertices are mirror symmetric about u = 0; neighbouring rows are
+    zipped into triangles from left to right. Where the next points of both
+    rows coincide (only at u = +1) the zip must pick one of two diagonals:
+    `symmetric` = False always advances the lower row, which makes the mesh
+    handed (the right end of every other row pair is not the mirror image
+    of its left end, MeshConfig.strip_symmetric); True advances the row
+    whose current point lies further left, the mirror image of the left end,
+    so the triangulation is mirror symmetric about u = 0."""
     rows = _rows(n_across, ny)
     start = np.cumsum([0] + [len(r) for r in rows])
     pts = []
@@ -208,7 +217,11 @@ def make_strip(n_across, ny, half_width=1.0, height=0.8):
         s_lo, s_hi = start[k], start[k + 1]
         i = j = 0
         while i < len(lo) - 1 or j < len(hi) - 1:
-            if j == len(hi) - 1 or (i < len(lo) - 1 and lo[i + 1] <= hi[j + 1]):
+            if symmetric and i < len(lo) - 1 and j < len(hi) - 1 and lo[i + 1] == hi[j + 1]:
+                advance_lo = lo[i] < hi[j]
+            else:
+                advance_lo = j == len(hi) - 1 or (i < len(lo) - 1 and lo[i + 1] <= hi[j + 1])
+            if advance_lo:
                 tris.append((s_lo + i, s_lo + i + 1, s_hi + j))
                 i += 1
             else:
@@ -233,7 +246,7 @@ def _layout(mesh_cfg):
     # rows from the continuous estimate of s (cross-section 4/3 R h)
     s0 = np.sqrt(target / (W * 4.0 / 3.0 * R * h)) if target else 1.0
     ny = _n_rows(mesh_cfg.strip_n_across, W / s0 / R)
-    mesh = make_strip(mesh_cfg.strip_n_across, ny, R, h)
+    mesh = make_strip(mesh_cfg.strip_n_across, ny, R, h, symmetric=getattr(mesh_cfg, "strip_symmetric", False))
     if not target:
         return ny, 1.0, mesh
     # the discrete cell volume is linear in the y stretch: V = s^2 * W * V(unit cell)

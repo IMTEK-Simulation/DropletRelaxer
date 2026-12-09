@@ -1,0 +1,45 @@
+# MD comparison, case 1: smooth homogeneous substrate (reference without
+# friction). Periodic strip ("2D") like the MD box: cell width W = 50 sigma
+# (the cylinder length), liquid volume 100000 sigma^3 per cell, gamma_lv = 0.88
+# (LJ units: lengths in sigma, energies in epsilon, forces in epsilon/sigma).
+# Young angle 90 deg on the substrate and on the cylinder. The cylinder
+# (radius 100, axis at z = 125) dips about 11 sigma into the ridge (half
+# width and height ~36 sigma) and is dragged quasi-statically in x.
+#
+# Expected: Fx = 0 in every step. With the mirror-symmetric start mesh
+# (mesh.strip_symmetric, default) and no remeshing it is zero to rounding;
+# the earlier, handed mesh gave a constant spurious Fx of about 0.01-0.02
+# epsilon/sigma. A path of 10 sigma is enough; there is nothing periodic
+# to resolve.
+#
+#     droplet-relax run examples/md/strip_smooth.toml -o smooth.vtkhdf
+#     droplet-view smooth.vtkhdf
+
+[mesh]
+geometry = "strip"
+strip_width = 50.0
+target_volume = 100000.0          # per cell, sigma^3
+strip_n_across = 32               # edges ~3.3 sigma
+remesh_enabled = false            # short path: the mesh barely distorts; remeshing (refinement at the
+                                  # cylinder, contact collapses that restart the relaxation) kept the
+                                  # quasi-static steps from converging
+
+[solver]
+contact_angle_deg = 90.0
+gamma_lv = 0.88
+n_iterations = 600000             # upper limit; the run ends at the path end
+
+[obstacle]
+radius = 100.0
+center_start = [0.0, 0.0, 125.0]
+center_end = [10.0, 0.0, 125.0]
+wetting_contact_angle_deg = 90.0
+
+[quasi]
+step = 0.5
+
+[roughness]
+enabled = false
+
+[viewer]
+curvature_clim = [0.0, 0.1]
