@@ -339,6 +339,32 @@ def test_a_cylinder_over_a_smooth_ridge_feels_no_sideways_force():
     assert abs(out[False].force[0]) > 2e-5 * abs(out[False].force[2])   # measured 9.6e-5
 
 
+@pytest.mark.slow
+def test_the_force_balance_test_stops_a_step_only_when_the_liquid_has_followed():
+    # a cylinder moved over a smooth ridge: the sideways force must vanish. The
+    # default tests stop while the liquid still creeps after it; with
+    # quasi.tol_balance the recorded force is within the requested bound
+    from DropletRelaxer.driver import Driver
+    from test_driver import Recorder
+    fx = {}
+    for tol in (0.0, 2.5e-6):
+        cfg = strip_cfg(strip_width=50.0, target_volume=100000.0, strip_n_across=8)
+        cfg.obstacle.enabled = True
+        cfg.obstacle.radius = 100.0
+        cfg.obstacle.center_start, cfg.obstacle.center_end = (0.0, 0.0, 125.0), (0.5, 0.0, 125.0)
+        cfg.quasi.step = 0.5
+        cfg.quasi.tol_balance = tol
+        cfg.quasi.max_iter_per_step = 100000
+        cfg.solver.n_iterations = 10 ** 7
+        rec = Recorder()
+        Driver(cfg, sinks=[rec]).run()
+        f = rec.frames[-1]
+        assert f.x == 0.5 and f.converged
+        fx[tol] = abs(f.force[0])
+    bound = 2.5e-6 * cfg.solver.gamma_lv * 100000.0 ** (1 / 3)
+    assert fx[2.5e-6] < bound < fx[0.0]
+
+
 def test_equal_halves_of_the_contact_zone_are_both_wetted():
     # two mirror-image bands of the ridge within the snap distance of a cylinder
     # above it: the "largest component" is a tie and both halves are kept

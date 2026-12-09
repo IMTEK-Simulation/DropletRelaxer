@@ -65,7 +65,10 @@ lines are refined one after the other), and every vertex costs: for the MD
 cell ($W = 50.5$, `strip_n_across = 32`, 770 vertices) `strip_line_len =
 0.3` with a band of $1$ gives 6600 vertices, $0.2$ gives 15000, and the
 small edges also make the gradient flow stiffer (more iterations per
-quasi-static step).
+quasi-static step). The default convergence test of the quasi-static steps
+then stops far too early and records a spurious pinning force even on a
+smooth substrate; set `quasi.tol_balance` (the net force on the liquid,
+see the notes on quasi-static motion).
 
 The cell is an open surface with four boundary pieces: the contact lines A
 ($x<0$) and B ($x>0$) on the substrate, and the *seams* $y=0$ and $y=W$

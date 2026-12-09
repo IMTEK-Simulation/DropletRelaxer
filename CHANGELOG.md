@@ -144,6 +144,13 @@ bit-identically.
   start mesh towards the two contact lines (Rivara bisection, graded in
   steps of 2), so the lines can follow a lattice-scale pattern without a
   fine mesh everywhere. Needs `remesh_enabled = false`.
+- Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
+  the net force on the liquid along the substrate (x, y sums of the projected
+  energy gradient over all vertices) to be small before a step counts as converged. The old tests
+  (changes of energy and force, largest move) passed while the liquid was
+  still creeping after the cylinder: on the MD strip they recorded a sideways
+  force of -0.02 (uniform mesh) and -0.2 (fine contact lines) on a smooth
+  substrate, where it is 0.
 - Viewer: the substrate overlays (grid, roughness / wave colouring, defect
   patches) are offset from z = 0 by at most 2 % of the contact-line edge
   length. With a 0.27 sigma offset on the MD cell, the coloured plane hid

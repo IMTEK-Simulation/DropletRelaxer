@@ -122,7 +122,7 @@ def test_quasistatic_state_round_trip():
 
     from DropletRelaxer.quasistatic import QuasiStatic
     q = SimpleNamespace(step=0.1, min_step_factor=0.125, adaptive=True, min_iter_per_step=1, max_iter_per_step=5,
-                        check_every=1, tol_energy=1e-6, tol_force=1e-6, tol_step=1e-6)
+                        check_every=1, tol_energy=1e-6, tol_force=1e-6, tol_step=1e-6, tol_balance=0.0)
     o = SimpleNamespace(center_start=(0.0, 0.0, 1.0), center_end=(1.0, 0.0, 1.0))
     a = QuasiStatic(q, o, 1.0, 1.0)
     a.energy_fn = lambda *args: 1.0

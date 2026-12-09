@@ -155,7 +155,14 @@ def relax(verts0, tris, boundary_idx, mask, solver_cfg, obstacle_cfg=None,
             stepper.reset()
 
         if quasi is not None:
-            status = quasi.observe(verts, ev.F_sphere, step_max, False, ev.A, sphere_center, ev.wetted_loop)
+            # net force on the liquid parallel to the substrate: the sum of the
+            # (projected, on the strip folded) gradient over all vertices, of
+            # the state before the step. Not z: the gradient keeps parts that
+            # constraints hold (contact line and base on z = 0, the interior of
+            # a wetted patch placed by smoothing), so its z sum does not vanish
+            # at equilibrium
+            status = quasi.observe(verts, ev.F_sphere, step_max, False, ev.A, sphere_center, ev.wetted_loop,
+                                   imbalance=lambda: ev.gE[:, :2].sum(axis=0))
             if status == "rollback":
                 # step did not converge: back to the last converged state, smaller step
                 verts = quasi.rollback()

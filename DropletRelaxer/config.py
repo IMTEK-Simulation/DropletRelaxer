@@ -653,6 +653,17 @@ class QuasiStaticConfig:
     relative to V0^(1/3), all below their tolerance => converged. (E_prev,
     F_prev: values at the previous test.) The scales make the tolerances
     independent of the physical size of the droplet."""
+    tol_balance: float = 0.0
+    """If > 0, a step also needs the liquid in force balance along the
+    substrate: |(x, y) components of the energy gradient (constraints projected
+    out), summed over all vertices| / (gamma_lv * V0^(1/3)) below this. That sum
+    is the net force by which the liquid is still out of balance along the
+    substrate; on a homogeneous substrate it is the error of the recorded
+    sideways force on the sphere/cylinder. (z is not tested: the gradient keeps
+    parts that constraints hold, its z sum does not vanish at equilibrium.) 0 switches the test off. The three
+    tolerances above only test that little changes any more; on a fine mesh the
+    liquid creeps so slowly that they pass long before it has arrived (a ridge
+    on a smooth substrate then shows a spurious pinning force)."""
 
 
 @dataclass
@@ -859,6 +870,8 @@ def check_choices(cfg):
         value = getattr(getattr(cfg, group), name)
         if value not in allowed:
             raise ConfigError(f"{group}.{name} = {value!r}: choose one of {', '.join(map(repr, allowed))}")
+    if not cfg.quasi.tol_balance >= 0:
+        raise ConfigError("quasi.tol_balance must be >= 0 (0 switches the force-balance test off)")
     if cfg.mesh.geometry == "strip":
         on = [f"{g}.{n}" for g, n in STRIP_UNSUPPORTED if getattr(getattr(cfg, g), n)]
         if on:

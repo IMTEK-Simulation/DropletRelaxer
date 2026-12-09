@@ -13,7 +13,20 @@ Convergence test (every `check_every` iterations of a step, at least
     max_k |F_k - F_prev,k|  / (gamma_lv V0^(1/3)) < tol_force
     max vertex move of one iteration in the window / V0^(1/3) < tol_step
 
-hold (E_prev, F_prev = values at the previous test; F = force of the liquid on
+hold, and, if tol_balance > 0, also
+
+    |sum_i (dE/dx_i, dE/dy_i)| / (gamma_lv V0^(1/3)) < tol_balance
+
+(sum over all vertices of the gradient with the constraints projected out,
+components parallel to the substrate: the net force by which the liquid is
+still out of balance along the substrate; at equilibrium the forces of
+sphere/cylinder and substrate on the liquid cancel. z is left out: the
+gradient keeps parts that constraints hold, so its z sum stays finite). The first three
+only say that little changes any more; on a fine mesh the liquid creeps so
+slowly (a near-rigid translation that the gradient flow resolves badly) that
+they pass long before it has arrived. On a homogeneous substrate the
+imbalance is exactly the error of the recorded force (translation invariance),
+otherwise its size. All of them together (E_prev, F_prev = values at the previous test; F = force of the liquid on
 the sphere, E = total surface free energy). The raw gradient criterion
 `SolverConfig.grad_tol` also counts as converged.
 
@@ -113,9 +126,13 @@ class QuasiStatic:
         self.n_it = 0
         self._reset_window()
 
-    def observe(self, verts, F, step_max, gnorm_converged, A, sphere_center, wetted_loop):
+    def observe(self, verts, F, step_max, gnorm_converged, A, sphere_center, wetted_loop, imbalance=None):
         """Called once per iteration (after the update). Returns "run",
-        "converged" or "rollback" (the solver then restores `ckpt`)."""
+        "converged" or "rollback" (the solver then restores `ckpt`).
+        `imbalance`: callable returning the net force on the liquid along the
+        substrate (x, y sums of the projected gradient over all vertices),
+        called only when
+        tol_balance > 0 and a test is due."""
         q = self.q
         self.n_it += 1
         self.step_max_run = max(self.step_max_run, float(step_max))
@@ -129,6 +146,8 @@ class QuasiStatic:
             ok = (abs(E - self.prev_E) / self.E_scale < q.tol_energy
                   and float(np.abs(F - self.prev_F).max()) / self.F_scale < q.tol_force
                   and self.step_max_run / self.L_scale < q.tol_step)
+            if ok and q.tol_balance > 0 and imbalance is not None:
+                ok = float(np.linalg.norm(imbalance())) / self.F_scale < q.tol_balance
         self.prev_E, self.prev_F, self.step_max_run = E, F, 0.0
         if ok:
             self._frame(True)

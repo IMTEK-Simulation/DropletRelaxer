@@ -406,7 +406,10 @@ class Driver:
                       f"step {cfg.quasi.step:g}{' (adaptive)' if cfg.quasi.adaptive else ''}, "
                       f"{n_steps + 1} equilibrium frames; a frame is recorded when the liquid has relaxed "
                       f"(tolerances: energy {cfg.quasi.tol_energy:g}, force {cfg.quasi.tol_force:g}, "
-                      f"move {cfg.quasi.tol_step:g}; at most {cfg.quasi.max_iter_per_step} iterations per step).")
+                      f"move {cfg.quasi.tol_step:g}"
+                      + (f", force balance {cfg.quasi.tol_balance:g} = {cfg.quasi.tol_balance * quasi.F_scale:.3g} "
+                         f"absolute" if cfg.quasi.tol_balance > 0 else "")
+                      + f"; at most {cfg.quasi.max_iter_per_step} iterations per step).")
 
         self.run_info = RunInfo(config=cfg, mesh_scale=float(mesh_scale), V0=float(V0), A0=A0,
                                 verts=readonly(verts), tris=readonly(tris), boundary_idx=readonly(boundary_idx),
