@@ -375,23 +375,34 @@ def make_defects(plotter, defects, wall_angle_deg, extent, size):
             plotter.add_mesh(pv.lines_from_points(line), color=color, line_width=2, lighting=False)
 
 
+def wave_grid_cells(extent, wavelengths, resolution=400, per_wavelength=8, max_points=2_000_000):
+    """Grid cells (nx, ny) for the wave colouring of `extent`: at least
+    `resolution` along the longer side and `per_wavelength` per shortest
+    wavelength, so that a short wave (atomic lattice) is not aliased into a
+    moire pattern; at most about `max_points` points (coarser beyond)."""
+    x0, x1, y0, y1 = extent
+    lx, ly = x1 - x0, y1 - y0
+    h = min(max(lx, ly) / resolution, min(wavelengths) / per_wavelength)
+    h = max(h, math.sqrt(lx * ly / max_points))
+    return max(1, int(math.ceil(lx / h))), max(1, int(math.ceil(ly / h)))
+
+
 def make_wave_surface(plotter, defects, wall_angle_deg, extent, size, opacity=0.75, cmap="coolwarm",
                       resolution=400):
     """Colours the substrate drawing `extent` by the local Young angle of the
     wave defects (defects.py, shape = "wave"): theta = arccos(kappa_0 + sum
     (kappa_d - kappa_0) s), like the roughness colouring (a plane just above
-    z = 0, colorbar on the left). Returns the plane mesh, or None without a
+    z = 0, colorbar on the left), sampled finely enough for the shortest
+    wave (wave_grid_cells). Returns the plane mesh, or None without a
     wave."""
     from DropletRelaxer.defects import indicator
     waves = [d for d in defects if d.shape == "wave"]
     if not waves:
         return None
     x0, x1, y0, y1 = extent
-    longest = max(x1 - x0, y1 - y0)
+    nx, ny = wave_grid_cells(extent, [d.wavelength for d in waves], resolution)
     plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.8e-3 * size), direction=(0.0, 0.0, 1.0),
-                     i_size=x1 - x0, j_size=y1 - y0,
-                     i_resolution=max(1, int(round(resolution * (x1 - x0) / longest))),
-                     j_resolution=max(1, int(round(resolution * (y1 - y0) / longest))))
+                     i_size=x1 - x0, j_size=y1 - y0, i_resolution=nx, j_resolution=ny)
     p = plane.points
     k0 = math.cos(math.radians(wall_angle_deg))
     kap = np.full(len(p), k0)

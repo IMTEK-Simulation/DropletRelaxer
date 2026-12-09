@@ -136,3 +136,7 @@ bit-identically.
   and 120 deg for the triangular lattice of an fcc (111) layer.
   `examples/md/strip_fcc.toml` now uses that hexagonal pattern; the single
   y-averaged wave moved to `examples/md/strip_fcc_rows.toml`.
+- Viewer: the wave colouring of the substrate is sampled with at least 8
+  points per shortest wavelength (at most ~2 million points). A lattice-scale
+  wave (fcc (111), 0.94 sigma) was drawn every 0.5 sigma and showed a moire
+  pattern instead of the hexagons.

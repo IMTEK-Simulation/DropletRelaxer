@@ -223,3 +223,16 @@ def test_a_broken_run_file_exits_with_status_2(tmp_path, capsys):
         assert vcli.main([path]) == 2
         err = capsys.readouterr().err
         assert err.startswith(f"droplet-view: {path}") and "Traceback" not in err
+
+
+def test_the_wave_colouring_resolves_a_lattice_scale_wave():
+    # the fcc (111) pattern (wavelength 0.935) on the MD cell: at least 8 grid
+    # cells per wavelength, else the drawing shows a moire instead of hexagons;
+    # a long wave keeps the former 400 cells along the longer side
+    from DropletViewer.scene import wave_grid_cells
+    extent = (-105.0, 105.0, 0.0, 50.509395)
+    nx, ny = wave_grid_cells(extent, [0.935359])
+    assert 210.0 / nx <= 0.935359 / 8 and 50.509395 / ny <= 0.935359 / 8
+    assert wave_grid_cells((-50.0, 50.0, -30.0, 30.0), [20.0]) == (400, 240)
+    nx, ny = wave_grid_cells((-1e4, 1e4, -1e4, 1e4), [0.5])          # capped
+    assert (nx + 1) * (ny + 1) < 2.1e6
