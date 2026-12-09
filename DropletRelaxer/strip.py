@@ -267,6 +267,40 @@ def make_strip_start_mesh(mesh_cfg):
     verts = verts * np.array([s, mesh_cfg.strip_width, s])
     periodic = Periodicity(masters, slaves, mesh_cfg.strip_width)
     periodic.sync(verts)
+    fine = getattr(mesh_cfg, "strip_line_len", 0.0)
+    if fine > 0:
+        verts, tris, boundary_idx, periodic = refine_at_contact_lines(
+            verts, tris, boundary_idx, periodic, fine, mesh_cfg.strip_line_band)
+    return verts, tris, boundary_idx, periodic
+
+
+def refine_at_contact_lines(verts, tris, boundary_idx, periodic, fine_len, band):
+    """Refine a strip mesh towards its two contact lines (MeshConfig.
+    strip_line_len): edge length fine_len within `band` of each line
+    (distance in x and z from the straight line at its mean x), and 2, 4, ...
+    times fine_len, each step 4 of its edge lengths further out, up to the
+    edge length of the mesh. Longest-edge bisection (strip_remesh.refine):
+    conforming, seam splits paired, volume unchanged (midpoints of straight
+    edges). The B line is refined first, then A; the result is not exactly
+    mirror symmetric. Returns (verts, tris, boundary_idx, Periodicity)."""
+    from .strip_remesh import refine
+    b = np.asarray(boundary_idx)
+    ring_len = np.linalg.norm(verts[b] - verts[np.roll(b, -1)], axis=1)
+    coarse = float(np.median(ring_len))
+    levels = []
+    h = float(fine_len)
+    while h < 0.75 * coarse:
+        levels.append(h)
+        h *= 2.0
+    huge = 1e30
+    for h in reversed(levels):                     # coarse to fine: each step grades the next
+        radius = band + (4.0 * h if h > fine_len else 0.0)
+        for side in (1.0, -1.0):                   # B (x > 0), then A
+            x = verts[boundary_idx, 0]
+            x_line = float(np.mean(x[np.sign(x) == side]))
+            verts, tris, boundary_idx, periodic = refine(
+                verts, tris, boundary_idx, periodic, huge, (x_line, 0.0, 0.0), radius, h,
+                max_new_vertices=10_000_000)
     return verts, tris, boundary_idx, periodic
 
 

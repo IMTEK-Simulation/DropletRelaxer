@@ -140,3 +140,15 @@ bit-identically.
   points per shortest wavelength (at most ~2 million points). A lattice-scale
   wave (fcc (111), 0.94 sigma) was drawn every 0.5 sigma and showed a moire
   pattern instead of the hexagons.
+- Periodic strip: `mesh.strip_line_len` / `strip_line_band` refine the
+  start mesh towards the two contact lines (Rivara bisection, graded in
+  steps of 2), so the lines can follow a lattice-scale pattern without a
+  fine mesh everywhere. Needs `remesh_enabled = false`.
+- Viewer: the substrate overlays (grid, roughness / wave colouring, defect
+  patches) are offset from z = 0 by at most 2 % of the contact-line edge
+  length. With a 0.27 sigma offset on the MD cell, the coloured plane hid
+  the lowest row of a finely meshed contact line, and the liquid looked as
+  if it reached below the substrate.
+- Log: wave defects are listed as waves (they were printed as stripes),
+  with a note when the contact-line edges are longer than a quarter of the
+  wave's period along the line.

@@ -24,9 +24,11 @@
 # Resolution: a STRAIGHT contact line along y averages every one of the
 # three waves to zero (none of them is constant along y). Pinning comes
 # only from the line following the pattern on the scale of the atoms, so
-# the contact-line vertices must be much closer than the period along y:
-# with strip_n_across = 32 they are 2.3 sigma apart (more than one period)
-# and the line cannot resolve the lattice at all.
+# the contact-line vertices must be much closer than the period along y
+# (0.935 for the 0 deg wave): the uniform mesh (strip_n_across = 32) has
+# them 2.3 sigma apart, so the start mesh is refined towards the lines
+# (strip_line_len 0.3 -> edges 0.29, 3.3 per period, 6600 vertices;
+# 0.2 -> 0.14, 15000 vertices).
 #
 # Amplitude scan (all three waves together, e.g. delta = 0.005):
 #
@@ -43,6 +45,8 @@ geometry = "strip"
 strip_width = 50.509395260        # 27 periods of the lattice along y (MD box: check!)
 target_volume = 100000.0          # per cell, sigma^3
 strip_n_across = 32
+strip_line_len = 0.3              # edge length at the contact lines (start mesh refined towards them)
+strip_line_band = 1.0             # ... within this distance of each line, coarser in steps further out
 remesh_enabled = false            # short path: the mesh barely distorts; remeshing (refinement at the
                                   # cylinder, contact collapses that restart the relaxation) kept the
                                   # quasi-static steps from converging
@@ -87,3 +91,4 @@ contact_angle_deg = 89.71352
 
 [viewer]
 curvature_clim = [0.0, 0.1]
+edge_visible_max_triangles = 100000   # the refined mesh has 13000 (strip_line_len 0.3) to 49000 triangles

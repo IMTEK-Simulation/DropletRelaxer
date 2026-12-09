@@ -354,6 +354,17 @@ class Driver:
             self._log(f"Chemical defects (wall: theta = {cfg.solver.contact_angle_deg:g} deg; initial "
                       f"contact-line edge length {_edge:.3g}):")
             for k, d in enumerate(cfg.defects):
+                if d.shape == "wave":
+                    # the scale the contact line has to resolve: the wavelength, on the strip
+                    # the period along the lines (along y; infinite for crests along y)
+                    _w = d.wavelength
+                    if cfg.mesh.geometry == "strip":
+                        _w /= max(abs(math.cos(math.radians(d.angle_deg))), 1e-12)
+                    self._log(f"  [{k}] wave, crests through {tuple(d.center_xy)} at {d.angle_deg:g} deg, "
+                              f"wavelength {d.wavelength:g}, theta on the crests = {d.contact_angle_deg:g} deg"
+                              + ("  -- NOTE: the contact-line edges are longer than a quarter period along "
+                                 "the line; the line resolves the wave only coarsely." if _edge > _w / 4 else ""))
+                    continue
                 _w = d.transition_fraction * d.radius
                 where = (f"disc centre {tuple(d.center_xy)}, radius {d.radius:g}" if d.shape == "disc" else
                          f"stripe through {tuple(d.center_xy)} at {d.angle_deg:g} deg, half width {d.radius:g}")

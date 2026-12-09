@@ -71,6 +71,23 @@ class MeshConfig:
     reproduced with false (run files without this key are read with false,
     so their restarts continue them unchanged)."""
 
+    strip_line_len: float = 0.0
+    """geometry = "strip": target edge length at the two contact lines, in
+    the units of strip_width (0 = off: the uniform start mesh). The start
+    mesh is refined by longest-edge bisection in a band of half width
+    strip_line_band around each line (distance in x and z from the line),
+    coarsening in steps of 2 away from it, so the lines can follow a
+    pattern on the substrate that is finer than the rest of the mesh needs
+    (a lattice-scale wave: a few vertices per wavelength). The vertices
+    move with the liquid, so the fine zone travels with the lines. Needs
+    mesh.remesh_enabled = false (remeshing would coarsen it again)."""
+
+    strip_line_band: float = 2.0
+    """geometry = "strip", strip_line_len > 0: half width of the band of
+    edge length strip_line_len around each contact line (distance in x and
+    z, units of strip_width). Each coarser step (2, 4, ... times
+    strip_line_len) reaches 4 of its edge lengths further."""
+
     mesh_type: str = "disk"
     """"disk": quasi-uniform concentric-ring mesh, valence 6 everywhere
     (recommended; see mesh.py:make_disk_cone). "polar": the original
@@ -851,6 +868,11 @@ def check_choices(cfg):
             raise ConfigError("mesh.geometry = 'strip' remeshes with mesh.remesh_split_mode = 'local' only")
         if not (cfg.mesh.strip_width > 0 and cfg.mesh.strip_n_across >= 2):
             raise ConfigError("mesh.geometry = 'strip' needs strip_width > 0 and strip_n_across >= 2")
+        if cfg.mesh.strip_line_len < 0 or cfg.mesh.strip_line_band <= 0:
+            raise ConfigError("mesh.strip_line_len must be >= 0 and mesh.strip_line_band > 0")
+        if cfg.mesh.strip_line_len > 0 and cfg.mesh.remesh_enabled:
+            raise ConfigError("mesh.strip_line_len > 0 (fine contact lines) needs mesh.remesh_enabled = false: "
+                              "remeshing would coarsen the fine zone again")
     for k, d in enumerate(cfg.defects):
         if d.shape not in DEFECT_SHAPES:
             raise ConfigError(f"defects[{k}].shape = {d.shape!r}: choose one of "

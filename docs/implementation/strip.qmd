@@ -45,6 +45,28 @@ discretization level); a run file written before the switch existed is
 read with `strip_symmetric = false`, and its restart continues the
 original run.
 
+**Fine contact lines.** A pattern on the substrate that is finer than the
+mesh needs elsewhere (a lattice-scale wave, @sec-strip-defects) only acts
+on contact lines that can follow it. With `strip_line_len` $>0$ the start
+mesh is refined towards both lines
+(`DropletRelaxer.strip.refine_at_contact_lines`): longest-edge (Rivara)
+bisection, as in remeshing (@sec-strip-remeshing), to edges of at most
+`strip_line_len` within `strip_line_band` of each line (distance in $x$
+and $z$ from the straight start line), and to $2, 4, \dots$ times that
+in steps that each reach four of their edge lengths further out. The
+lengths are halvings of the start mesh's edges, so the contact-line edges
+end up between half of and exactly `strip_line_len`. Bisection at edge
+midpoints keeps the volume and the seam pairs (split in pairs), and the
+smallest angle of the start mesh (here $42^\circ$). The vertices move with
+the liquid, so the fine zone travels with the lines; nothing has to cover
+the whole path. Remeshing would coarsen the fine zone again and must be
+off. Limitations: the refined mesh is not exactly mirror symmetric (the
+lines are refined one after the other), and every vertex costs: for the MD
+cell ($W = 50.5$, `strip_n_across = 32`, 770 vertices) `strip_line_len =
+0.3` with a band of $1$ gives 6600 vertices, $0.2$ gives 15000, and the
+small edges also make the gradient flow stiffer (more iterations per
+quasi-static step).
+
 The cell is an open surface with four boundary pieces: the contact lines A
 ($x<0$) and B ($x>0$) on the substrate, and the *seams* $y=0$ and $y=W$
 where the periodic surface is cut. Every seam vertex on $y=0$ (a *master*

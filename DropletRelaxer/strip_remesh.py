@@ -138,7 +138,8 @@ def pair_seams(verts, tris, old):
     return verts, tris
 
 
-def refine(verts, tris, boundary_idx, periodic, max_len, center, fine_radius, fine_len, obstacle_radius=None):
+def refine(verts, tris, boundary_idx, periodic, max_len, center, fine_radius, fine_len, obstacle_radius=None,
+           max_new_vertices=20000):
     """Local (Rivara) refinement of a strip mesh: target `max_len`, and
     `fine_len` within `fine_radius` of the cylinder axis through `center`
     (None: no fine zone). New vertices that end up inside the cylinder
@@ -147,7 +148,7 @@ def refine(verts, tris, boundary_idx, periodic, max_len, center, fine_radius, fi
     n_old = len(verts)
     verts, tris, boundary_idx = refine_rivara(
         verts, tris, boundary_idx, max_len, fine_center=center, fine_radius=fine_radius,
-        fine_len=fine_len, fine_axis_y=True)
+        fine_len=fine_len, fine_axis_y=True, max_new_vertices=max_new_vertices)
     verts, tris = pair_seams(verts, tris, periodic)
     if center is not None and obstacle_radius is not None:
         c = np.asarray(center, dtype=float)
