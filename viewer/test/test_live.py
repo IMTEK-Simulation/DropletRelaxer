@@ -100,7 +100,7 @@ def test_strip_scene_shows_the_cell_and_its_periodic_images():
     assert win.frames[-1].com_offset_xy[1] == 0.0
     # a replay scene follows the frames, the images included
     from DropletViewer.scene import Scene
-    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_images=2))
     sc.show_frame(win.frames[-1])
     assert np.array_equal(sc.image_actors[0].GetMapper().GetInput().GetPoints().GetData(),
                           win.frames[-1].verts)
@@ -118,7 +118,7 @@ def test_strip_scene_draws_the_cylinder_and_its_contact_lines():
     win = LiveWindow(ViewerConfig(off_screen=True, strip_images=1))
     Driver(cfg, sinks=[win]).run()
     from DropletViewer.scene import Scene
-    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_images=0.5))
     f = win.frames[-1]
     sc.show_frame(f)
     b = sc.obstacle_mesh.bounds                     # a cylinder over the cell and half a cell on each side
@@ -167,7 +167,7 @@ def test_strip_scene_cuts_half_copies_and_closes_the_liquid():
     assert x0 < ring_x.min() and x1 > win.run.verts[win.run.boundary_idx, 0].max() + 30.0
     assert sc.plotter.screenshot(return_img=True).std() > 0
     sc.plotter.close()
-    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_closure=False))
+    sc = Scene(win.run, ViewerConfig(off_screen=True, strip_images=0.5, strip_closure=False))
     assert sc.closure is None and len(sc.image_actors) == 2
     sc.plotter.close()
 
