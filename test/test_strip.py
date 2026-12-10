@@ -413,6 +413,29 @@ def test_the_start_mesh_is_refined_towards_the_contact_lines():
     assert np.all(v[b, 2] == 0.0)
 
 
+def test_the_refined_start_mesh_is_smooth():
+    # the vertices added by bisection are lifted onto the start profile: the
+    # refined zone is not flat (no zero curvature, which the viewer drew
+    # black until the first relaxation had bent it), the volume is kept
+    from DropletRelaxer.energy import mean_curvature, volume_zflux_and_grad
+    cfg = strip_cfg(strip_n_across=12, target_volume=2000.0, strip_width=20.0)
+    v0, t0, b0, _ = make_strip_start_mesh(cfg.mesh)
+    coarse = np.median(np.linalg.norm(v0[b0] - v0[np.roll(b0, -1)], axis=1))
+    cfg.mesh.strip_line_len, cfg.mesh.strip_line_band = coarse / 5, 0.5
+    v, t, b, p = make_strip_start_mesh(cfg.mesh)
+    half = v[b, 0].max()
+    shape = 1.0 - (v[:, 0] / half) ** 2
+    c = v[:, 2].max() / shape.max()
+    assert np.allclose(v[:, 2], c * shape, rtol=0, atol=1e-12 * c)       # one parabola through all vertices
+    assert volume_zflux_and_grad(v, t)[0] == pytest.approx(2000.0, rel=1e-12)
+    # curvature of the profile, |H| = |z''| / (2 (1 + z'^2)^(3/2)); the discrete
+    # estimate on the graded mesh is within 0.57 .. 1.57 of it (flat: 0)
+    slope = -2.0 * c * v[:, 0] / half ** 2
+    exact = c / half ** 2 / (1.0 + slope ** 2) ** 1.5
+    ratio = mean_curvature(v, t, b, p) / exact
+    assert 0.4 < ratio.min() and ratio.max() < 2.0
+
+
 def test_fine_contact_lines_need_remeshing_off():
     with pytest.raises(ConfigError, match="needs mesh.remesh_enabled = false"):
         loads('[mesh]\ngeometry = "strip"\nstrip_line_len = 0.5\n[roughness]\nenabled = false\n')

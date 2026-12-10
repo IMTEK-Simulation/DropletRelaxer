@@ -56,8 +56,14 @@ and $z$ from the straight start line), and to $2, 4, \dots$ times that
 in steps that each reach four of their edge lengths further out. The
 lengths are halvings of the start mesh's edges, so the contact-line edges
 end up between half of and exactly `strip_line_len`. Bisection at edge
-midpoints keeps the volume and the seam pairs (split in pairs), and the
-smallest angle of the start mesh (here $42^\circ$). The vertices move with
+midpoints keeps the seam pairs (split in pairs) and the smallest angle of
+the start mesh (here $42^\circ$), but leaves the new vertices on the flat
+coarse triangles: the refined zone would start piecewise flat, with zero
+curvature (drawn black by the viewer) and a kink at every coarse edge,
+which the first relaxation has to smooth out. All vertices are therefore
+lifted onto the start profile $z = h\,(1 - (x/r)^2)$ and $z$ is scaled so
+that the volume is the one before
+(`DropletRelaxer.strip.onto_start_profile`). The vertices move with
 the liquid, so the fine zone travels with the lines; nothing has to cover
 the whole path. Remeshing would coarsen the fine zone again and must be
 off. Limitations: the refined mesh is not exactly mirror symmetric (the
