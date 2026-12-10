@@ -37,7 +37,7 @@ remesh_enabled = false            # short path: the mesh barely distorts; remesh
 [solver]
 contact_angle_deg = 90.0
 gamma_lv = 0.88
-n_iterations = 3000000            # upper limit; the run ends at the path end
+n_iterations = 20000000           # upper limit; the run ends at the path end
 
 [obstacle]
 radius = 100.0
@@ -47,6 +47,8 @@ wetting_contact_angle_deg = 90.0
 
 [quasi]
 step = 0.054                      # lambda / 10
+tol_balance = 2.5e-5              # net force on the liquid < 0.001, see strip_smooth.toml
+max_iter_per_step = 100000
 
 [roughness]
 enabled = false

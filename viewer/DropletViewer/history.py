@@ -140,7 +140,8 @@ def make_history_slider(scene, frames, series, save_dir=None):
         _toggle_play, value=False, position=(10.0, 10.0), size=28,
         color_on="#2ca02c", color_off="lightgray",
     )
-    plotter.add_text("Play", position=(44, 14), font_size=10, color="black")
+    play_text = plotter.add_text("Play", position=(44, 14), font_size=10, color="black")
+    scene.add_overlay(slider, play_button, play_text)
 
     def save(folder):
         """Records the replay into `folder`/run.mp4 (+ frames.csv in
@@ -179,6 +180,7 @@ def make_history_slider(scene, frames, series, save_dir=None):
             _save_pressed, value=False, position=(100.0, 10.0), size=28,
             color_on="#1f77b4", color_off="lightgray",
         )
-        plotter.add_text("Save", position=(134, 14), font_size=10, color="black")
+        save_text = plotter.add_text("Save", position=(134, 14), font_size=10, color="black")
+        scene.add_overlay(save_button, save_text)
 
     return save

@@ -9,8 +9,11 @@
 # Expected: Fx = 0 in every step. With the mirror-symmetric start mesh
 # (mesh.strip_symmetric, default) and no remeshing it is zero to rounding;
 # the earlier, handed mesh gave a constant spurious Fx of about 0.01-0.02
-# epsilon/sigma. A path of 10 sigma is enough; there is nothing periodic
-# to resolve.
+# epsilon/sigma. Once the cylinder moves, the default convergence tests
+# stop while the liquid still creeps after it (Fx = -0.02 after a step);
+# quasi.tol_balance requires the net force on the liquid to be below 0.001
+# (Fx = -0.0010, ~28000 iterations per step). A path of 10 sigma is enough;
+# there is nothing periodic to resolve.
 #
 #     droplet-relax run examples/md/strip_smooth.toml -o smooth.vtkhdf
 #     droplet-view smooth.vtkhdf
@@ -27,7 +30,7 @@ remesh_enabled = false            # short path: the mesh barely distorts; remesh
 [solver]
 contact_angle_deg = 90.0
 gamma_lv = 0.88
-n_iterations = 600000             # upper limit; the run ends at the path end
+n_iterations = 2000000            # upper limit; the run ends at the path end
 
 [obstacle]
 radius = 100.0
@@ -37,6 +40,8 @@ wetting_contact_angle_deg = 90.0
 
 [quasi]
 step = 0.5
+tol_balance = 2.5e-5              # net force on the liquid < 2.5e-5 * gamma_lv * V0^(1/3) = 0.001
+max_iter_per_step = 100000
 
 [roughness]
 enabled = false

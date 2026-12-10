@@ -58,6 +58,7 @@ class LiveWindow(NullSink):
             self._stop_pressed, value=False, position=(10.0, 10.0), size=28,
             color_on="#d62728", color_off="lightgray")
         self._stop_text = plotter.add_text("Stop", position=(44, 14), font_size=10, color="black")
+        scene.add_overlay(self.bar.bg[0], self.bar.fg[0], self.bar.txt, self._stop_button, self._stop_text)
         if not scene.off_screen:
             plotter.iren.add_observer("ExitEvent", self._window_closed)
 
@@ -105,6 +106,8 @@ class LiveWindow(NullSink):
         self.bar.hide()   # the history slider takes its place
         plotter.clear_button_widgets()
         plotter.remove_actor(self._stop_text, render=False)
+        if not self.scene.off_screen:
+            self.scene.add_overlay_toggle()      # clear_button_widgets removed it too
         if self.scene.off_screen:
             # No display attached (automated test/server run) -- nothing to
             # keep open, so close and release resources right away.
