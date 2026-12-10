@@ -714,6 +714,17 @@ def update_obstacle_mesh(sphere_mesh, center, base_points):
     sphere_mesh.points = base_points + np.asarray(center)
 
 
+def _set_visible(items, on):
+    """Shows/hides charts (pv.Chart2D), widgets (SetEnabled) and 2D actors."""
+    for o in items:
+        if isinstance(o, pv.Chart2D):
+            o.visible = on
+        elif hasattr(o, "SetEnabled"):
+            o.SetEnabled(int(on))
+        else:
+            o.SetVisibility(int(on))
+
+
 class Scene:
     """All actors of the window for one run (`run`: io.frame.RunInfo, from
     the driver or a run file). `show_frame(frame)` puts a Frame on screen,
@@ -772,6 +783,44 @@ class Scene:
             # frame the cell, its periodic images and the substrate under them
             plotter.reset_camera(render=False)
         self.bar = None
+        # Everything but the geometry and the colour bars: charts, readouts and
+        # (added later by their owners) progress bar, slider and buttons. The
+        # overlay toggle hides them all for a clean snapshot of the configuration.
+        self.overlays = []
+        self.overlays_on = True
+        self.overlay_button = None
+        self.add_overlay(self.chart, self.dchart, volume_text, plotter._com_text, plotter._com_dev_text)
+
+    # -- overlays ----------------------------------------------------------------
+
+    def add_overlay(self, *items):
+        """Registers chart(s), 2D actors or widgets as overlays; hidden at once
+        while the overlays are switched off."""
+        self.overlays.extend(items)
+        if not self.overlays_on:
+            _set_visible(items, False)
+
+    def set_overlays_visible(self, on):
+        """Shows or hides every overlay (the toggle button itself stays)."""
+        self.overlays_on = bool(on)
+        _set_visible(self.overlays, self.overlays_on)
+        if self.overlay_button is not None:
+            self.overlay_button.GetRepresentation().SetState(int(self.overlays_on))
+
+    def add_overlay_toggle(self):
+        """The button in the bottom right corner (below the curvature colour
+        bar) that switches the overlays on and off. Call again after
+        plotter.clear_button_widgets()."""
+        w = self.plotter.window_size[0]
+        if getattr(self, "_overlay_label", None) is not None:
+            self.plotter.remove_actor(self._overlay_label, render=False)
+        self.overlay_button = self.plotter.add_checkbox_button_widget(
+            self.set_overlays_visible, value=self.overlays_on, position=(w - 38.0, 10.0), size=28,
+            color_on="#ff7f0e", color_off="lightgray")
+        self._overlay_label = self.plotter.add_text("Overlays", position=(w - 110, 14), font_size=10,
+                                                    color="black")
+        self.add_overlay(self._overlay_label)
+        return self.overlay_button
 
     def _add_images(self):
         """Periodic strip: translucent copies of the cell (and of its display
@@ -843,6 +892,7 @@ class Scene:
         if self.off_screen:
             return
         self.plotter.show(title=title, interactive_update=True, auto_close=False)
+        self.add_overlay_toggle()
         if self.vcfg.pan_with_right_button:
             enable_right_button_pan(self.plotter)
 

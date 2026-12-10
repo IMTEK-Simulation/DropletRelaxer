@@ -144,6 +144,13 @@ bit-identically.
   start mesh towards the two contact lines (Rivara bisection, graded in
   steps of 2), so the lines can follow a lattice-scale pattern without a
   fine mesh everywhere. Needs `remesh_enabled = false`.
+- Viewer: an "Overlays" button in the lower right corner hides the charts,
+  readouts, progress bar, slider and the other buttons (and shows them
+  again), leaving the geometry and the colour bars for clean snapshots.
+- Periodic strip: the vertices added by the contact-line refinement
+  (`strip_line_len`) are lifted onto the start profile instead of staying on
+  the flat coarse triangles (volume kept). The refined zone started with zero
+  curvature, drawn black by the viewer until the first relaxation.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

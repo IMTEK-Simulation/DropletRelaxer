@@ -42,6 +42,28 @@ def test_scene_replays_frames_across_epochs():
     sc.plotter.close()
 
 
+def test_the_overlays_can_be_hidden_for_a_clean_snapshot():
+    # charts, readouts, slider and buttons go; the geometry and the colour bar stay
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    from DropletViewer.scene import Scene
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    sc.show_frame(win.frames[-1])
+    extra = sc.plotter.add_text("added later", position=(10, 200))
+    sc.set_overlays_visible(False)
+    late = sc.plotter.add_text("added while hidden", position=(10, 230))
+    sc.add_overlay(extra, late)
+    assert not sc.chart.visible and not sc.dchart.visible
+    assert not any(a.GetVisibility() for a in (sc.volume_text, sc.plotter._com_text, extra, late))
+    assert sc.actor.GetVisibility() and sc.plotter.scalar_bars
+    hidden = sc.plotter.screenshot(return_img=True)
+    sc.set_overlays_visible(True)
+    assert sc.chart.visible and sc.dchart.visible and late.GetVisibility()
+    shown = sc.plotter.screenshot(return_img=True)
+    assert hidden.std() > 0 and not np.array_equal(hidden, shown)
+    sc.plotter.close()
+
+
 def test_series_arrays():
     win = LiveWindow(ViewerConfig(off_screen=True))
     Driver(short_cfg(), sinks=[win]).run()
