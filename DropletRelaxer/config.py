@@ -71,6 +71,23 @@ class MeshConfig:
     reproduced with false (run files without this key are read with false,
     so their restarts continue them unchanged)."""
 
+    strip_line_len: float = 0.0
+    """geometry = "strip": target edge length at the two contact lines, in
+    the units of strip_width (0 = off: the uniform start mesh). The start
+    mesh is refined by longest-edge bisection in a band of half width
+    strip_line_band around each line (distance in x and z from the line),
+    coarsening in steps of 2 away from it, so the lines can follow a
+    pattern on the substrate that is finer than the rest of the mesh needs
+    (a lattice-scale wave: a few vertices per wavelength). The vertices
+    move with the liquid, so the fine zone travels with the lines. Needs
+    mesh.remesh_enabled = false (remeshing would coarsen it again)."""
+
+    strip_line_band: float = 2.0
+    """geometry = "strip", strip_line_len > 0: half width of the band of
+    edge length strip_line_len around each contact line (distance in x and
+    z, units of strip_width). Each coarser step (2, 4, ... times
+    strip_line_len) reaches 4 of its edge lengths further."""
+
     mesh_type: str = "disk"
     """"disk": quasi-uniform concentric-ring mesh, valence 6 everywhere
     (recommended; see mesh.py:make_disk_cone). "polar": the original
@@ -493,9 +510,11 @@ class DefectConfig:
     A scenario lists any number of them as [[defects]] tables; they add up
     (where two overlap, both changes of cos(theta) apply). Lengths are in the
     same physical units as the obstacle positions, NOT rescaled with the
-    mesh. On the periodic strip only stripes and waves along y
-    (angle_deg = 90) are allowed: anything else would not repeat with the
-    cell."""
+    mesh. On the periodic strip only what repeats with the cell is allowed:
+    stripes along y (angle_deg = 90) and waves whose period along y,
+    wavelength / |cos(angle_deg)|, goes a whole number of times into
+    MeshConfig.strip_width (any wave along y does). Several waves at 0, 60
+    and 120 deg with a common crest point make a hexagonal pattern."""
 
     shape: str = "disc"
     """"disc": a circular spot (centre center_xy, radius `radius`).
@@ -634,6 +653,17 @@ class QuasiStaticConfig:
     relative to V0^(1/3), all below their tolerance => converged. (E_prev,
     F_prev: values at the previous test.) The scales make the tolerances
     independent of the physical size of the droplet."""
+    tol_balance: float = 0.0
+    """If > 0, a step also needs the liquid in force balance along the
+    substrate: |(x, y) components of the energy gradient (constraints projected
+    out), summed over all vertices| / (gamma_lv * V0^(1/3)) below this. That sum
+    is the net force by which the liquid is still out of balance along the
+    substrate; on a homogeneous substrate it is the error of the recorded
+    sideways force on the sphere/cylinder. (z is not tested: the gradient keeps
+    parts that constraints hold, its z sum does not vanish at equilibrium.) 0 switches the test off. The three
+    tolerances above only test that little changes any more; on a fine mesh the
+    liquid creeps so slowly that they pass long before it has arrived (a ridge
+    on a smooth substrate then shows a spurious pinning force)."""
 
 
 @dataclass
@@ -840,6 +870,8 @@ def check_choices(cfg):
         value = getattr(getattr(cfg, group), name)
         if value not in allowed:
             raise ConfigError(f"{group}.{name} = {value!r}: choose one of {', '.join(map(repr, allowed))}")
+    if not cfg.quasi.tol_balance >= 0:
+        raise ConfigError("quasi.tol_balance must be >= 0 (0 switches the force-balance test off)")
     if cfg.mesh.geometry == "strip":
         on = [f"{g}.{n}" for g, n in STRIP_UNSUPPORTED if getattr(getattr(cfg, g), n)]
         if on:
@@ -849,6 +881,11 @@ def check_choices(cfg):
             raise ConfigError("mesh.geometry = 'strip' remeshes with mesh.remesh_split_mode = 'local' only")
         if not (cfg.mesh.strip_width > 0 and cfg.mesh.strip_n_across >= 2):
             raise ConfigError("mesh.geometry = 'strip' needs strip_width > 0 and strip_n_across >= 2")
+        if cfg.mesh.strip_line_len < 0 or cfg.mesh.strip_line_band <= 0:
+            raise ConfigError("mesh.strip_line_len must be >= 0 and mesh.strip_line_band > 0")
+        if cfg.mesh.strip_line_len > 0 and cfg.mesh.remesh_enabled:
+            raise ConfigError("mesh.strip_line_len > 0 (fine contact lines) needs mesh.remesh_enabled = false: "
+                              "remeshing would coarsen the fine zone again")
     for k, d in enumerate(cfg.defects):
         if d.shape not in DEFECT_SHAPES:
             raise ConfigError(f"defects[{k}].shape = {d.shape!r}: choose one of "
@@ -863,9 +900,21 @@ def check_choices(cfg):
                 raise ConfigError(f"defects[{k}]: a wave from {d.contact_angle_deg} deg on a "
                                   f"{cfg.solver.contact_angle_deg} deg wall would need cos(theta) = "
                                   f"{2 * k0 - kd:.3f} half way between the crests (outside [-1, 1])")
-        if cfg.mesh.geometry == "strip" and not (d.shape in ("stripe", "wave") and d.angle_deg % 180.0 == 90.0):
-            raise ConfigError(f"defects[{k}]: on the periodic strip only stripes and waves along y "
-                              f"(shape = 'stripe' or 'wave', angle_deg = 90) repeat with the cell")
+        if cfg.mesh.geometry == "strip":
+            along_y = d.angle_deg % 180.0 == 90.0
+            if d.shape == "wave" and not along_y:
+                # the wave repeats with the cell if W fits a whole number of its periods in y
+                period_y = d.wavelength / abs(math.cos(math.radians(d.angle_deg)))
+                n = cfg.mesh.strip_width / period_y
+                if abs(n - round(n)) > 1e-6 * max(1.0, n) or round(n) < 1:
+                    m = max(1, round(n))
+                    raise ConfigError(f"defects[{k}]: an oblique wave on the periodic strip must repeat with the "
+                                      f"cell: its period along y, wavelength / |cos(angle_deg)| = {period_y:.6g}, "
+                                      f"goes {n:.6g} times into strip_width = {cfg.mesh.strip_width:g} "
+                                      f"(a whole number is needed, e.g. strip_width = {m * period_y:.9g})")
+            elif not (d.shape in ("stripe", "wave") and along_y):
+                raise ConfigError(f"defects[{k}]: on the periodic strip only stripes along y (angle_deg = 90) "
+                                  f"and waves that repeat with the cell are allowed")
 
 
 def loads(text, overrides=()):

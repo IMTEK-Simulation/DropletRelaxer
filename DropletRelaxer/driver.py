@@ -354,6 +354,17 @@ class Driver:
             self._log(f"Chemical defects (wall: theta = {cfg.solver.contact_angle_deg:g} deg; initial "
                       f"contact-line edge length {_edge:.3g}):")
             for k, d in enumerate(cfg.defects):
+                if d.shape == "wave":
+                    # the scale the contact line has to resolve: the wavelength, on the strip
+                    # the period along the lines (along y; infinite for crests along y)
+                    _w = d.wavelength
+                    if cfg.mesh.geometry == "strip":
+                        _w /= max(abs(math.cos(math.radians(d.angle_deg))), 1e-12)
+                    self._log(f"  [{k}] wave, crests through {tuple(d.center_xy)} at {d.angle_deg:g} deg, "
+                              f"wavelength {d.wavelength:g}, theta on the crests = {d.contact_angle_deg:g} deg"
+                              + ("  -- NOTE: the contact-line edges are longer than a quarter period along "
+                                 "the line; the line resolves the wave only coarsely." if _edge > _w / 4 else ""))
+                    continue
                 _w = d.transition_fraction * d.radius
                 where = (f"disc centre {tuple(d.center_xy)}, radius {d.radius:g}" if d.shape == "disc" else
                          f"stripe through {tuple(d.center_xy)} at {d.angle_deg:g} deg, half width {d.radius:g}")
@@ -395,7 +406,10 @@ class Driver:
                       f"step {cfg.quasi.step:g}{' (adaptive)' if cfg.quasi.adaptive else ''}, "
                       f"{n_steps + 1} equilibrium frames; a frame is recorded when the liquid has relaxed "
                       f"(tolerances: energy {cfg.quasi.tol_energy:g}, force {cfg.quasi.tol_force:g}, "
-                      f"move {cfg.quasi.tol_step:g}; at most {cfg.quasi.max_iter_per_step} iterations per step).")
+                      f"move {cfg.quasi.tol_step:g}"
+                      + (f", force balance {cfg.quasi.tol_balance:g} = {cfg.quasi.tol_balance * quasi.F_scale:.3g} "
+                         f"absolute" if cfg.quasi.tol_balance > 0 else "")
+                      + f"; at most {cfg.quasi.max_iter_per_step} iterations per step).")
 
         self.run_info = RunInfo(config=cfg, mesh_scale=float(mesh_scale), V0=float(V0), A0=A0,
                                 verts=readonly(verts), tris=readonly(tris), boundary_idx=readonly(boundary_idx),

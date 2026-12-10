@@ -131,3 +131,31 @@ bit-identically.
   (Fx = -0.02 instead of 0 for a cylinder over a smooth ridge) and slowed
   the relaxation down: the cylinder over the MD-size ridge now settles in
   1800 instead of 14800 iterations.
+- Periodic strip: waves at any angle are allowed if they repeat with the
+  cell (W a whole number of periods along y), e.g. three waves at 0, 60
+  and 120 deg for the triangular lattice of an fcc (111) layer.
+  `examples/md/strip_fcc.toml` now uses that hexagonal pattern; the single
+  y-averaged wave moved to `examples/md/strip_fcc_rows.toml`.
+- Viewer: the wave colouring of the substrate is sampled with at least 8
+  points per shortest wavelength (at most ~2 million points). A lattice-scale
+  wave (fcc (111), 0.94 sigma) was drawn every 0.5 sigma and showed a moire
+  pattern instead of the hexagons.
+- Periodic strip: `mesh.strip_line_len` / `strip_line_band` refine the
+  start mesh towards the two contact lines (Rivara bisection, graded in
+  steps of 2), so the lines can follow a lattice-scale pattern without a
+  fine mesh everywhere. Needs `remesh_enabled = false`.
+- Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
+  the net force on the liquid along the substrate (x, y sums of the projected
+  energy gradient over all vertices) to be small before a step counts as converged. The old tests
+  (changes of energy and force, largest move) passed while the liquid was
+  still creeping after the cylinder: on the MD strip they recorded a sideways
+  force of -0.02 (uniform mesh) and -0.2 (fine contact lines) on a smooth
+  substrate, where it is 0.
+- Viewer: the substrate overlays (grid, roughness / wave colouring, defect
+  patches) are offset from z = 0 by at most 2 % of the contact-line edge
+  length. With a 0.27 sigma offset on the MD cell, the coloured plane hid
+  the lowest row of a finely meshed contact line, and the liquid looked as
+  if it reached below the substrate.
+- Log: wave defects are listed as waves (they were printed as stripes),
+  with a note when the contact-line edges are longer than a quarter of the
+  wave's period along the line.

@@ -236,6 +236,29 @@ smaller `step` or tighter tolerances cost proportionally more. In the first test
 while the energy was still creeping down by 1e-6 per 100 iterations (the slow
 contact-line mode), which is why the energy tolerance is looser than the force one.
 
+**Force balance (`tol_balance`).** The three tests above only say that little
+changes any more. On the MD strip (ridge of $10^5\,\sigma^3$ per cell under a
+cylinder of radius 100) they passed long before the liquid had followed the
+cylinder: after a step of 0.5 on a smooth substrate the uniform mesh recorded
+$F_x = -0.0206$ (contact lines 0.046 behind), the mesh refined to 0.3 at the
+contact lines $-0.205$ (lines 0.4 behind), where the exact answer is 0. The
+slow mode is a near-rigid translation of the whole bridge, which the gradient
+flow moves by tiny amounts per iteration; on fine meshes even more so. 90 % of
+the residual gradient sat in the free surface, not at the contact lines. With
+`tol_balance` > 0 a step also needs $|\sum_i (\partial E/\partial x_i,
+\partial E/\partial y_i)| / (\gamma_{lv} V_0^{1/3})$ below it (sum over all
+vertices, constraints projected out, on the strip folded onto the masters):
+the net force by which the liquid is still out of balance along the
+substrate. On a homogeneous substrate it equals the error of the recorded
+sideways force (translation invariance; on the runs above to all printed
+digits). The $z$ sum is not tested: the gradient keeps the parts that
+constraints hold (contact line and base on $z = 0$, the interior of a wetted
+patch, which smoothing places), so it stays finite at equilibrium ($-0.013$
+on a coarse strip whose $x$ sum is $10^{-13}$), and a test on it never
+passes. With `tol_balance = 2.5e-5` (0.001
+absolute on the MD cell) the uniform mesh gives $F_x = -0.0010$ after 28000
+iterations per step instead of 12900. 0 (default) keeps the old test.
+
 **Fixed vs. adaptive step (`adaptive`).** Fixed (default): every step has the same length,
 the frames are evenly spaced in x and runs are directly comparable; a step that does not
 converge within `max_iter_per_step` is accepted and marked "NOT CONVERGED" (console

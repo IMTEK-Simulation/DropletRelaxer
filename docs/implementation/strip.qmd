@@ -45,6 +45,31 @@ discretization level); a run file written before the switch existed is
 read with `strip_symmetric = false`, and its restart continues the
 original run.
 
+**Fine contact lines.** A pattern on the substrate that is finer than the
+mesh needs elsewhere (a lattice-scale wave, @sec-strip-defects) only acts
+on contact lines that can follow it. With `strip_line_len` $>0$ the start
+mesh is refined towards both lines
+(`DropletRelaxer.strip.refine_at_contact_lines`): longest-edge (Rivara)
+bisection, as in remeshing (@sec-strip-remeshing), to edges of at most
+`strip_line_len` within `strip_line_band` of each line (distance in $x$
+and $z$ from the straight start line), and to $2, 4, \dots$ times that
+in steps that each reach four of their edge lengths further out. The
+lengths are halvings of the start mesh's edges, so the contact-line edges
+end up between half of and exactly `strip_line_len`. Bisection at edge
+midpoints keeps the volume and the seam pairs (split in pairs), and the
+smallest angle of the start mesh (here $42^\circ$). The vertices move with
+the liquid, so the fine zone travels with the lines; nothing has to cover
+the whole path. Remeshing would coarsen the fine zone again and must be
+off. Limitations: the refined mesh is not exactly mirror symmetric (the
+lines are refined one after the other), and every vertex costs: for the MD
+cell ($W = 50.5$, `strip_n_across = 32`, 770 vertices) `strip_line_len =
+0.3` with a band of $1$ gives 6600 vertices, $0.2$ gives 15000, and the
+small edges also make the gradient flow stiffer (more iterations per
+quasi-static step). The default convergence test of the quasi-static steps
+then stops far too early and records a spurious pinning force even on a
+smooth substrate; set `quasi.tol_balance` (the net force on the liquid,
+see the notes on quasi-static motion).
+
 The cell is an open surface with four boundary pieces: the contact lines A
 ($x<0$) and B ($x>0$) on the substrate, and the *seams* $y=0$ and $y=W$
 where the periodic surface is cut. Every seam vertex on $y=0$ (a *master*
@@ -229,13 +254,32 @@ ridge and drags it 30 units sideways in quasi-static steps.
 ## Defects on the strip {#sec-strip-defects}
 
 Chemical defects (@sec-anomaly-theory) work on the strip if they repeat
-with the cell: stripes and waves along $y$ (`shape = "stripe"` or
-`"wave"`, `angle_deg = 90`), for example a missing row of particles;
-anything else is refused when the
-scenario is loaded. Their field $\mathbf P = F(d)\,\mathbf m$ points along
+with the cell: stripes along $y$ (`shape = "stripe"`, `angle_deg = 90`),
+for example a missing row of particles, and waves whose period along $y$,
+$\lambda/|\cos\varphi|$ for crest lines at the angle $\varphi$ to the
+$x$-axis, goes a whole number of times into $W$ (every wave along $y$
+does); anything else is refused when the scenario is loaded. The field
+$\mathbf P = F(d)\,\mathbf m$ of a stripe or wave along $y$ points along
 $x$, so nothing flows through the two seam segments of the contact-line
-polygon, and the polygon integral is the integral over the wetted part of
-the cell. Several stripes add up.
+polygon. An oblique wave has a flux through them, but the two segments are
+translates of each other by $W$, run in opposite directions and see the
+same field, so their fluxes cancel, and so do their contributions to the
+gradient once the slaves are folded onto the masters. Either way the
+polygon integral is the integral over the wetted part of the cell. Several
+defects add up.
+
+**A hexagonal pattern.** Three waves with crest lines at $0^\circ$,
+$60^\circ$ and $120^\circ$ through a common point give the wettability
+of a triangular lattice of atoms (the top layer of an fcc (111) surface),
+$\cos\theta = \cos\theta_0 + \delta\sum_{i=1}^{3}\cos(\mathbf k_i\cdot
+(\mathbf r-\mathbf r_0))$, largest on the atoms (sum $3$) and smallest in
+the centres of the triangles (sum $-3/2$); $\lambda$ is the row spacing
+$\sqrt3\,d/2$ for the nearest-neighbour distance $d$, and the pattern
+repeats along $y$ every $\sqrt3\,d$, which fixes the admissible widths
+(`examples/md/strip_fcc.toml`). None of the three waves is constant along
+$y$, so a *straight* contact line along $y$ averages all of them to zero:
+the pattern pins only a line that follows it on the scale of $\lambda$,
+which needs contact-line vertices well below $\lambda$ apart.
 
 Checked (`test/test_defects.py`): a ridge next to a hydrophilic stripe
 ($30^\circ$ on a $90^\circ$ wall) moves over it until the stripe is wetted

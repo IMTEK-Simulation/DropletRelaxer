@@ -42,8 +42,12 @@ force on it.
 
 On the periodic strip the contact-line polygon is closed by two segments
 along the seams (strip.py). For a stripe or a wave along y the field P points along x,
-so nothing flows through them, and the polygon integral is the integral over
-the wetted part of the cell.
+so nothing flows through them. An oblique wave whose field repeats with the
+cell (config: W a whole number of periods along y) has a flux through them,
+but the two segments are translates of each other by W, run in opposite
+directions, and see the same field, so their fluxes (and their gradients,
+after folding the slaves onto the masters) cancel. Either way the polygon
+integral is the integral over the wetted part of the cell.
 """
 
 from functools import lru_cache

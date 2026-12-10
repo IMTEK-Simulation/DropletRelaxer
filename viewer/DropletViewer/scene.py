@@ -267,7 +267,22 @@ def substrate_extent(run, vcfg, strip=None):
     return x0, x1, -e * W, (1.0 + e) * W
 
 
-def make_substrate_mesh(plotter, extent, resolution, size):
+def overlay_z_unit(run, size):
+    """Height step between the flat substrate overlays (grid below z = 0,
+    roughness / wave colouring and defect patches above it, so they do not
+    z-fight): 1e-3 * size, but at most 2 % of the contact-line edge length
+    of the start mesh. Otherwise the coloured planes, which sit above
+    z = 0, hide the lowest rows of a finely meshed contact line and the
+    liquid looks as if it reached below the substrate."""
+    b = np.asarray(run.boundary_idx)
+    edges = np.linalg.norm(run.verts[b] - run.verts[np.roll(b, -1)], axis=1)
+    edges = edges[edges > 0]
+    if not len(edges):
+        return 1e-3 * size
+    return min(1e-3 * size, 0.02 * float(np.median(edges)))
+
+
+def make_substrate_mesh(plotter, extent, resolution, size, z_unit=None):
     """A translucent grid at z=0 representing the substrate: mostly so
     the droplet's motion (e.g. while being dragged by the sphere
     obstacle) is visible against a fixed reference frame, rather than
@@ -278,7 +293,7 @@ def make_substrate_mesh(plotter, extent, resolution, size):
     # Sits a hair BELOW z=0 so it does not z-fight with the droplet's flat
     # base mesh (which lies exactly on z=0 -- see substrate.py).
     x0, x1, y0, y1 = extent
-    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), -1e-3 * size), direction=(0.0, 0.0, 1.0),
+    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), -(z_unit or 1e-3 * size)), direction=(0.0, 0.0, 1.0),
                       i_size=x1 - x0, j_size=y1 - y0,
                       i_resolution=max(1, int(round(resolution * (x1 - x0) / size))),
                       j_resolution=max(1, int(round(resolution * (y1 - y0) / size))))
@@ -330,14 +345,14 @@ def _clip_segment(a, b, extent):
     return np.array([a + t0 * d, a + t1 * d])
 
 
-def make_defects(plotter, defects, wall_angle_deg, extent, size):
+def make_defects(plotter, defects, wall_angle_deg, extent, size, z_unit=None):
     """Translucent patches (+ outlines) on the substrate marking the chemical
     defects (defects.py): blue = more hydrophilic than the surrounding wall,
     violet = more hydrophobic. A disc is drawn as a disc, a stripe as a band
     across the substrate drawing `extent` = (x0, x1, y0, y1) (on the periodic
     strip it covers the cell and its copies). Sits a hair ABOVE z = 0 so it
     is visible through the (translucent) liquid and over its flat base."""
-    z = 2e-3 * size
+    z = 2.0 * (z_unit or 1e-3 * size)
     x0, x1, y0, y1 = extent
     for d in defects:
         if d.shape == "wave":         # covers the whole substrate: make_wave_surface
@@ -375,23 +390,35 @@ def make_defects(plotter, defects, wall_angle_deg, extent, size):
             plotter.add_mesh(pv.lines_from_points(line), color=color, line_width=2, lighting=False)
 
 
+def wave_grid_cells(extent, wavelengths, resolution=400, per_wavelength=8, max_points=2_000_000):
+    """Grid cells (nx, ny) for the wave colouring of `extent`: at least
+    `resolution` along the longer side and `per_wavelength` per shortest
+    wavelength, so that a short wave (atomic lattice) is not aliased into a
+    moire pattern; at most about `max_points` points (coarser beyond)."""
+    x0, x1, y0, y1 = extent
+    lx, ly = x1 - x0, y1 - y0
+    h = min(max(lx, ly) / resolution, min(wavelengths) / per_wavelength)
+    h = max(h, math.sqrt(lx * ly / max_points))
+    return max(1, int(math.ceil(lx / h))), max(1, int(math.ceil(ly / h)))
+
+
 def make_wave_surface(plotter, defects, wall_angle_deg, extent, size, opacity=0.75, cmap="coolwarm",
-                      resolution=400):
+                      resolution=400, z_unit=None):
     """Colours the substrate drawing `extent` by the local Young angle of the
     wave defects (defects.py, shape = "wave"): theta = arccos(kappa_0 + sum
     (kappa_d - kappa_0) s), like the roughness colouring (a plane just above
-    z = 0, colorbar on the left). Returns the plane mesh, or None without a
+    z = 0, colorbar on the left), sampled finely enough for the shortest
+    wave (wave_grid_cells). Returns the plane mesh, or None without a
     wave."""
     from DropletRelaxer.defects import indicator
     waves = [d for d in defects if d.shape == "wave"]
     if not waves:
         return None
     x0, x1, y0, y1 = extent
-    longest = max(x1 - x0, y1 - y0)
-    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.8e-3 * size), direction=(0.0, 0.0, 1.0),
-                     i_size=x1 - x0, j_size=y1 - y0,
-                     i_resolution=max(1, int(round(resolution * (x1 - x0) / longest))),
-                     j_resolution=max(1, int(round(resolution * (y1 - y0) / longest))))
+    nx, ny = wave_grid_cells(extent, [d.wavelength for d in waves], resolution)
+    z = 1.8 * (z_unit or 1e-3 * size)
+    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), z), direction=(0.0, 0.0, 1.0),
+                     i_size=x1 - x0, j_size=y1 - y0, i_resolution=nx, j_resolution=ny)
     p = plane.points
     k0 = math.cos(math.radians(wall_angle_deg))
     kap = np.full(len(p), k0)
@@ -419,7 +446,7 @@ def make_wave_surface(plotter, defects, wall_angle_deg, extent, size, opacity=0.
 
 
 def make_roughness_surface(plotter, field, extent, size, opacity=0.75, cmap="coolwarm", resolution=240,
-                           strip=None):
+                           strip=None, z_unit=None):
     """Colours the substrate by the random wall of roughness.py: the local
     contact angle theta_eff = arccos(kappa_eff(x, y)) in degrees, kappa_eff =
     kappa_Y + delta_kappa (the field the contact line actually feels, incl.
@@ -436,7 +463,8 @@ def make_roughness_surface(plotter, field, extent, size, opacity=0.75, cmap="coo
     if strip is None:
         y0, y1 = max(y0, field.y0 + eps), min(y1, field.y0 + field.Ly - eps)
     longest = max(x1 - x0, y1 - y0)
-    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), 1.5e-3 * size), direction=(0.0, 0.0, 1.0),
+    z = 1.5 * (z_unit or 1e-3 * size)
+    plane = pv.Plane(center=(0.5 * (x0 + x1), 0.5 * (y0 + y1), z), direction=(0.0, 0.0, 1.0),
                      i_size=x1 - x0, j_size=y1 - y0,
                      i_resolution=max(1, int(round(resolution * (x1 - x0) / longest))),
                      j_resolution=max(1, int(round(resolution * (y1 - y0) / longest))))
@@ -712,16 +740,19 @@ class Scene:
         self._add_closure(run.verts, run.tris, run.boundary_idx)
         self._add_images()
         self.extent = substrate_extent(run, vcfg, self.strip)
+        zu = overlay_z_unit(run, vcfg.substrate_size)
         if vcfg.show_substrate:
-            make_substrate_mesh(plotter, self.extent, vcfg.substrate_grid_resolution, vcfg.substrate_size)
+            make_substrate_mesh(plotter, self.extent, vcfg.substrate_grid_resolution, vcfg.substrate_size, zu)
         if run.roughness_field is not None and vcfg.show_roughness:
             make_roughness_surface(plotter, run.roughness_field, self.extent, vcfg.substrate_size,
-                                   vcfg.roughness_opacity, vcfg.roughness_colormap, strip=self.strip)
+                                   vcfg.roughness_opacity, vcfg.roughness_colormap, strip=self.strip, z_unit=zu)
         if cfg.defects:
-            make_defects(plotter, cfg.defects, cfg.solver.contact_angle_deg, self.extent, vcfg.substrate_size)
+            make_defects(plotter, cfg.defects, cfg.solver.contact_angle_deg, self.extent, vcfg.substrate_size,
+                         zu)
             if vcfg.show_roughness:
                 make_wave_surface(plotter, cfg.defects, cfg.solver.contact_angle_deg, self.extent,
-                                  vcfg.substrate_size, vcfg.roughness_opacity, vcfg.roughness_colormap)
+                                  vcfg.substrate_size, vcfg.roughness_opacity, vcfg.roughness_colormap,
+                                  z_unit=zu)
         self.x_range, self.x_label = chart_axis(cfg, run.total_iters)
         (self.chart, self.line, self.marker,
          self.dchart, self.dline, self.dmarker) = make_energy_chart(plotter, self.x_range, self.x_label)

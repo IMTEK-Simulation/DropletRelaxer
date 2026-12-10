@@ -15,7 +15,7 @@ def _ocfg(**kw):
 
 def _qcfg(**kw):
     d = dict(step=1.0, adaptive=False, min_step_factor=0.125, min_iter_per_step=10,
-             max_iter_per_step=100, check_every=10, tol_energy=1e-6, tol_force=1e-6, tol_step=1e-6)
+             max_iter_per_step=100, check_every=10, tol_energy=1e-6, tol_force=1e-6, tol_step=1e-6, tol_balance=0.0)
     d.update(kw)
     return SimpleNamespace(**d)
 
@@ -60,6 +60,23 @@ def test_converges_only_when_energy_and_force_are_stationary():
     q3 = QuasiStatic(_qcfg(max_iter_per_step=10 ** 6), _ocfg(), 1.0, 1000.0)
     _drive(q3, lambda n: 1.0, lambda n: np.array([1e-2 * n, 0, 0]), 200)
     assert q3.frames == 0
+
+
+def test_a_step_waits_for_the_force_balance_of_the_liquid():
+    # E and F stationary from the start, but the liquid still out of balance:
+    # with tol_balance the step only converges once the net force is small
+    # (F_scale = gamma V0^(1/3) = 10 here)
+    def drive(tol, n):
+        q = QuasiStatic(_qcfg(tol_balance=tol, max_iter_per_step=10 ** 6), _ocfg(), 1.0, 1000.0)
+        q.energy_fn = lambda v, A, c, w: 1.0
+        net = lambda: np.array([1e-2 * np.exp(-q.n_it / 50.0), 0.0, 0.0])   # noqa: E731
+        for _ in range(n):
+            if q.observe(np.zeros((3, 3)), np.zeros(3), 0.0, False, 0.0, None, None, imbalance=net) == "converged":
+                return q.n_it, float(np.linalg.norm(net())) / q.F_scale
+        return None, None
+    assert drive(0.0, 1000)[0] == 20                     # the old tests pass at the second check
+    n_it, imb = drive(1e-5, 10 ** 4)
+    assert n_it == 240 and imb < 1e-5    # 1e-3 exp(-n/50) < 1e-5 from n = 231; tested every 10 iterations
 
 
 def test_path_advances_by_step_and_finishes_at_the_end():

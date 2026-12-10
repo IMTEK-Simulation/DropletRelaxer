@@ -128,13 +128,20 @@ def test_defects_are_a_list_of_tables():
         loads('[anomaly]\nenabled = true\n')                             # the former [anomaly] is gone
 
 
-def test_strip_accepts_only_stripes_and_waves_along_y():
-    base = '[mesh]\ngeometry = "strip"\nremesh_enabled = false\n[roughness]\nenabled = false\n'
+def test_strip_accepts_only_defects_that_repeat_with_the_cell():
+    base = '[mesh]\ngeometry = "strip"\nremesh_enabled = false\nstrip_width = 100.0\n[roughness]\nenabled = false\n'
     assert len(loads(base + '[[defects]]\nshape = "stripe"\nangle_deg = 90.0\n')[0].defects) == 1
-    assert len(loads(base + '[[defects]]\nshape = "wave"\nangle_deg = 90.0\n')[0].defects) == 1
-    for bad in ('shape = "disc"\n', 'shape = "stripe"\nangle_deg = 80.0\n', 'shape = "wave"\nangle_deg = 0.0\n'):
-        with pytest.raises(ConfigError, match="only stripes and waves along y"):
+    assert len(loads(base + '[[defects]]\nshape = "wave"\nangle_deg = 90.0\nwavelength = 7.3\n')[0].defects) == 1
+    # oblique waves: W = 100 must hold a whole number of periods along y, wavelength / |cos(angle)|
+    for ok in ('angle_deg = 0.0\nwavelength = 5.0\n', 'angle_deg = 60.0\nwavelength = 5.0\n',
+               'angle_deg = 120.0\nwavelength = 2.5\n'):
+        assert len(loads(base + '[[defects]]\nshape = "wave"\n' + ok)[0].defects) == 1
+    for bad in ('shape = "disc"\n', 'shape = "stripe"\nangle_deg = 80.0\n'):
+        with pytest.raises(ConfigError, match="only stripes along y"):
             loads(base + "[[defects]]\n" + bad)
+    for bad in ('angle_deg = 60.0\nwavelength = 4.7\n', 'angle_deg = 0.0\nwavelength = 300.0\n'):
+        with pytest.raises(ConfigError, match="must repeat with the cell"):
+            loads(base + '[[defects]]\nshape = "wave"\n' + bad)
 
 
 def test_wave_config_is_checked():
@@ -229,6 +236,58 @@ def test_strip_gradient_with_a_wave_defect(backend):
                                          + [np.zeros(len(v), bool)]).ravel())
     fd = fd_gradient(E, v, idx=idx).ravel()[idx]
     assert rel_err(ev.gE.ravel()[idx], fd) < 1e-6
+
+
+@pytest.mark.parametrize("angle", [0.0, 60.0, 120.0])
+def test_strip_gradient_with_an_oblique_periodic_wave(backend, angle):
+    # a wave that repeats with the cell, at an angle: its flux through the two
+    # seam segments of the contact-line polygon cancels, so the energy is that of
+    # the periodic surface, and its gradient (seam vertices included) is exact
+    from test_strip import strip_cfg, wobbly
+    from DropletRelaxer.config import SolverConfig
+    from DropletRelaxer.energy import volume_zflux_and_grad
+    from DropletRelaxer.problem import DropletProblem
+    from DropletRelaxer.strip import make_strip_start_mesh
+    W = 3.0
+    lam = W * abs(np.cos(np.radians(angle))) / 2                       # two periods along y per cell
+    v, t, b, p = make_strip_start_mesh(strip_cfg(target_volume=0.0, strip_width=W).mesh)
+    v = wobbly(v, p, 0.03, seed=3)
+    v[b, 2] = 0.0
+    wave = DefectConfig("wave", center_xy=(0.1, 0.2), angle_deg=angle, contact_angle_deg=110.0, wavelength=lam)
+    pr = DropletProblem(v, t, b, SolverConfig(contact_angle_deg=90.0, volume_penalty=3.0), None,
+                        V_target=1.1 * volume_zflux_and_grad(v, t)[0], defects=[wave],
+                        native=backend == "native", periodic=p)
+    ev = pr.evaluate(v.copy(), None, 1)
+    assert ev.energies["defects"] != 0.0
+
+    def E(x):
+        return pr.evaluate(p.sync(x.reshape(v.shape).copy()), None, 1).E
+    ring = np.setdiff1d(b, p.slaves)                                  # incl. the masters at the line ends
+    idx = np.flatnonzero(np.column_stack([np.isin(np.arange(len(v)), ring)] * 2
+                                         + [np.zeros(len(v), bool)]).ravel())
+    fd = fd_gradient(E, v, idx=idx).ravel()[idx]
+    assert rel_err(ev.gE.ravel()[idx], fd) < 1e-6
+
+
+def test_a_hexagonal_wave_pattern_is_the_same_in_every_cell():
+    # three waves at 0, 60, 120 deg through a common point: the energy of the cell
+    # does not depend on which period of the pattern the cell is cut from
+    from test_strip import strip_cfg, wobbly
+    from DropletRelaxer.defects import defects_energy_and_grad
+    from DropletRelaxer.strip import make_strip_start_mesh
+    W, lam = 6.0, 1.5
+    v, t, b, p = make_strip_start_mesh(strip_cfg(strip_width=W).mesh)
+    v = wobbly(v, p, 0.05, seed=4)
+    v[b, 2] = 0.0
+
+    def hexagon(c):
+        return [DefectConfig("wave", center_xy=c, angle_deg=a, contact_angle_deg=95.0, wavelength=lam)
+                for a in (0.0, 60.0, 120.0)]
+    E0, g0 = defects_energy_and_grad(v, b, hexagon((0.3, 0.0)), 0.88, 0.0)
+    E1, g1 = defects_energy_and_grad(v, b, hexagon((0.3, -W)), 0.88, 0.0)       # one cell further down
+    E2, _ = defects_energy_and_grad(v, b, hexagon((0.3 + 0.7, 0.0)), 0.88, 0.0)
+    assert E1 == pytest.approx(E0, rel=1e-10) and np.allclose(g1, g0, atol=1e-10 * np.abs(g0).max())
+    assert abs(E2 - E0) > 1e-3 * abs(E0)                                         # a shift in x does change it
 
 
 @pytest.mark.slow

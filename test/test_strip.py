@@ -339,6 +339,32 @@ def test_a_cylinder_over_a_smooth_ridge_feels_no_sideways_force():
     assert abs(out[False].force[0]) > 2e-5 * abs(out[False].force[2])   # measured 9.6e-5
 
 
+@pytest.mark.slow
+def test_the_force_balance_test_stops_a_step_only_when_the_liquid_has_followed():
+    # a cylinder moved over a smooth ridge: the sideways force must vanish. The
+    # default tests stop while the liquid still creeps after it; with
+    # quasi.tol_balance the recorded force is within the requested bound
+    from DropletRelaxer.driver import Driver
+    from test_driver import Recorder
+    fx = {}
+    for tol in (0.0, 2.5e-6):
+        cfg = strip_cfg(strip_width=50.0, target_volume=100000.0, strip_n_across=8)
+        cfg.obstacle.enabled = True
+        cfg.obstacle.radius = 100.0
+        cfg.obstacle.center_start, cfg.obstacle.center_end = (0.0, 0.0, 125.0), (0.5, 0.0, 125.0)
+        cfg.quasi.step = 0.5
+        cfg.quasi.tol_balance = tol
+        cfg.quasi.max_iter_per_step = 100000
+        cfg.solver.n_iterations = 10 ** 7
+        rec = Recorder()
+        Driver(cfg, sinks=[rec]).run()
+        f = rec.frames[-1]
+        assert f.x == 0.5 and f.converged
+        fx[tol] = abs(f.force[0])
+    bound = 2.5e-6 * cfg.solver.gamma_lv * 100000.0 ** (1 / 3)
+    assert fx[2.5e-6] < bound < fx[0.0]
+
+
 def test_equal_halves_of_the_contact_zone_are_both_wetted():
     # two mirror-image bands of the ridge within the snap distance of a cylinder
     # above it: the "largest component" is a tie and both halves are kept
@@ -354,3 +380,67 @@ def test_equal_halves_of_the_contact_zone_are_both_wetted():
     idx = _mirror_map(v)
     assert wet.any() and np.array_equal(wet, wet[idx])
     assert (v[wet, 0] < 0).any() and (v[wet, 0] > 0).any()
+
+
+# -- fine contact lines (MeshConfig.strip_line_len) ----------------------------------------
+
+def test_the_start_mesh_is_refined_towards_the_contact_lines():
+    from DropletRelaxer.energy import volume_zflux_and_grad
+    base = strip_cfg(strip_n_across=12, target_volume=2000.0, strip_width=20.0)
+    v0, t0, b0, p0 = make_strip_start_mesh(base.mesh)
+    coarse = np.median(np.linalg.norm(v0[b0] - v0[np.roll(b0, -1)], axis=1))
+    fine = strip_cfg(strip_n_across=12, target_volume=2000.0, strip_width=20.0,
+                     strip_line_len=coarse / 5, strip_line_band=0.5)
+    v, t, b, p = make_strip_start_mesh(fine.mesh)
+    # the contact lines: edges of at most strip_line_len (two halvings: coarse / 4)
+    ring = np.linalg.norm(v[b] - v[np.roll(b, -1)], axis=1)
+    line = ring[ring < 0.5 * fine.mesh.strip_width]                   # without the two seam segments
+    assert line.max() <= coarse / 5 * (1 + 1e-9) and len(b) > 3 * len(b0)
+    # far from the lines nothing changes: the top of the ridge keeps its edges
+    E = np.sort(np.c_[t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]].reshape(-1, 2), axis=1)
+    L = np.linalg.norm(v[E[:, 0]] - v[E[:, 1]], axis=1)
+    top = (np.abs(v[E[:, 0], 0]) < 0.3 * v[b, 0].max()) & (np.abs(v[E[:, 1], 0]) < 0.3 * v[b, 0].max())
+    assert L[top].min() > 0.5 * coarse
+    # conforming, oriented, periodic, same volume, still a valid strip
+    _, cnt = np.unique(E, axis=0, return_counts=True)
+    assert cnt.max() == 2
+    n = cross3(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    assert np.all(n[:, 2] > -1e-12 * np.abs(n).max())
+    assert np.allclose(v[p.slaves], v[p.masters] + [0.0, 20.0, 0.0], atol=1e-12)
+    q = Periodicity.from_mesh(v, t, b, 20.0)
+    assert np.array_equal(np.sort(q.masters), np.sort(p.masters))
+    assert volume_zflux_and_grad(v, t)[0] == pytest.approx(2000.0, rel=1e-12)
+    assert np.all(v[b, 2] == 0.0)
+
+
+def test_fine_contact_lines_need_remeshing_off():
+    with pytest.raises(ConfigError, match="needs mesh.remesh_enabled = false"):
+        loads('[mesh]\ngeometry = "strip"\nstrip_line_len = 0.5\n[roughness]\nenabled = false\n')
+    with pytest.raises(ConfigError, match="strip_line_len must be >= 0"):
+        loads('[mesh]\ngeometry = "strip"\nremesh_enabled = false\nstrip_line_band = 0.0\n'
+              '[roughness]\nenabled = false\n')
+    cfg, _ = loads('[mesh]\ngeometry = "strip"\nremesh_enabled = false\nstrip_line_len = 0.5\n'
+                   '[roughness]\nenabled = false\n')
+    assert cfg.mesh.strip_line_len == 0.5
+
+
+def test_a_ridge_with_fine_contact_lines_relaxes_and_restarts_bit_identically(tmp_path):
+    from DropletRelaxer.driver import Driver
+    from DropletRelaxer.io.reader import RunFile
+    from DropletRelaxer.io.writer import H5Writer
+    from test_io import Kill
+
+    cfg = driver_cfg(angle=70.0, strip_n_across=10, strip_line_len=1.5, strip_line_band=1.0)
+    full = Driver(cfg).run()
+    assert full["remeshes"] == 0 and len(full["verts"]) > 300 and np.isfinite(full["energy"])
+    path = str(tmp_path / "fine.vtkhdf")
+    writer = H5Writer(path)
+    with pytest.raises(KeyboardInterrupt):
+        Driver(cfg, sinks=[writer, Kill(250)]).run()
+    writer.f.close()
+    with RunFile(path) as rf:
+        ck = rf.checkpoint()
+        cfg_file, _ = rf.config()
+    assert cfg_file.mesh.strip_line_len == 1.5
+    res = Driver(cfg_file, restart=ck).run()
+    assert np.array_equal(res["verts"], full["verts"]) and res["energy"] == full["energy"]
