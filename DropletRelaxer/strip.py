@@ -269,27 +269,9 @@ def make_strip_start_mesh(mesh_cfg):
     periodic.sync(verts)
     fine = getattr(mesh_cfg, "strip_line_len", 0.0)
     if fine > 0:
-        volume = volume_zflux_and_grad(verts, tris)[0]
         verts, tris, boundary_idx, periodic = refine_at_contact_lines(
             verts, tris, boundary_idx, periodic, fine, mesh_cfg.strip_line_band)
-        verts = onto_start_profile(verts, tris, boundary_idx, s * mesh_cfg.radius, s * mesh_cfg.start_height, volume)
     return verts, tris, boundary_idx, periodic
-
-
-def onto_start_profile(verts, tris, boundary_idx, half_width, height, volume):
-    """Copy of `verts` with every vertex lifted onto the start profile
-    z = height * (1 - (x / half_width)^2), then z scaled so that the cell
-    volume is `volume` again. Bisection puts the new vertices on the edge
-    midpoints, i.e. on the flat coarse triangles: without this the refined
-    zone starts piecewise flat (zero curvature, a kink at every coarse
-    edge), which the first relaxation has to smooth out first. The vertices
-    of the coarse mesh are on the profile already; seam pairs share x and z
-    and stay pairs; the contact lines (x = +-half_width) stay on z = 0."""
-    v = verts.copy()
-    v[:, 2] = height * (1.0 - (v[:, 0] / half_width) ** 2)
-    v[boundary_idx, 2] = 0.0                                   # exactly, not up to rounding
-    v[:, 2] *= volume / volume_zflux_and_grad(v, tris)[0]    # the z-flux volume is linear in z
-    return v
 
 
 def refine_at_contact_lines(verts, tris, boundary_idx, periodic, fine_len, band):
