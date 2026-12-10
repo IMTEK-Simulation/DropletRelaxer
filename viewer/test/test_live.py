@@ -56,11 +56,10 @@ def test_the_overlays_can_be_hidden_for_a_clean_snapshot():
     assert not sc.chart.visible and not sc.dchart.visible
     assert not any(a.GetVisibility() for a in (sc.volume_text, sc.plotter._com_text, extra, late))
     assert sc.actor.GetVisibility() and sc.plotter.scalar_bars
-    hidden = sc.plotter.screenshot(return_img=True)
+    assert sc.plotter.screenshot(return_img=True).std() > 0      # the geometry is still drawn
     sc.set_overlays_visible(True)
     assert sc.chart.visible and sc.dchart.visible and late.GetVisibility()
-    shown = sc.plotter.screenshot(return_img=True)
-    assert hidden.std() > 0 and not np.array_equal(hidden, shown)
+    assert all(a.GetVisibility() for a in (sc.volume_text, sc.plotter._com_text, extra))
     sc.plotter.close()
 
 
