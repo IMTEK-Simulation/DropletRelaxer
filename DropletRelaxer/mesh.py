@@ -311,11 +311,9 @@ def collapse_short_edges(verts, tris, boundary_idx, min_len, protect_center=None
     else:
         candidate = np.where(in_zone, False, d_all < min_len)
     cand_edges = e_uniq[candidate]
-    # The sort key uses the scalar np.linalg.norm (only for the few
-    # candidates): on regular meshes many edges have (almost) equal
-    # lengths, and a last-bit difference to the vectorized norm above
-    # would reorder them and hence change which collapses win.
-    cand_len = np.array([np.linalg.norm(verts[x] - verts[y]) for x, y in cand_edges])
+    # Use a row-wise norm for sorting to avoid the scalar BLAS dot product.
+    # Last-bit rounding can reorder near-tied edges and change which collapses win.
+    cand_len = np.linalg.norm(verts[cand_edges[:, 0]] - verts[cand_edges[:, 1]], axis=1)
 
     if len(cand_edges) == 0:
         # Nothing to collapse: same output as a full pass would give.

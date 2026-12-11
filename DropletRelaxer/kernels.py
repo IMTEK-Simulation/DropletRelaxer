@@ -772,6 +772,212 @@ def roughness_wetted_integral_kernel(verts, loop, x0, y0, dx, Nx, Ny, d_grid, F_
 
 
 @njit(cache=True, fastmath=False)
+def roughness_accumulate_kernel(
+    verts, loop, x0, dx, N, d_grid, F_grid, gx, gw, gamma_lv, gE_out,
+    P, sa_terms, e, ua, ub, va, vb, cnt_u, cnt_v, first_u, first_v,
+    wk_start, wk_end, S_buf, row_start_buf, row_end_buf, term_I_buf,
+):
+    """Square, in-box field: accumulate into gE without a full gradient array.
+
+    Return (energy, needs_fallback, max_abs_grad). On fallback gE is still
+    unchanged, so the reference kernel keeps its quadrature warning behavior.
+    Sort only actual crossings; pad the terms to the original reduction size.
+    """
+    n = len(loop)
+    for i in range(n):
+        v = loop[i]
+        P[i, 0] = verts[v, 0]
+        P[i, 1] = verts[v, 1]
+
+    Ku = 0
+    Kv = 0
+    for m in range(n):
+        mn = (m + 1) if (m + 1) < n else 0
+        sa_terms[m] = P[m, 0] * P[mn, 1] - P[mn, 0] * P[m, 1]
+        e[m, 0] = P[mn, 0] - P[m, 0]
+        e[m, 1] = P[mn, 1] - P[m, 1]
+        uam = (P[m, 0] - x0) / dx
+        ubm = (P[m, 0] + e[m, 0] - x0) / dx
+        vam = (P[m, 1] - x0) / dx
+        vbm = (P[m, 1] + e[m, 1] - x0) / dx
+        ua[m] = uam
+        ub[m] = ubm
+        va[m] = vam
+        vb[m] = vbm
+        if not (0.0 <= uam <= N and 0.0 <= ubm <= N and 0.0 <= vam <= N and 0.0 <= vbm <= N):
+            return 0.0, True, 0.0
+
+        lou = uam if uam < ubm else ubm
+        hiu = ubm if uam < ubm else uam
+        fu = np.floor(lou) + 1.0
+        cu = int(np.ceil(hiu) - fu)
+        if cu < 0:
+            cu = 0
+        first_u[m] = fu
+        cnt_u[m] = cu
+        if cu > Ku:
+            Ku = cu
+
+        lov = vam if vam < vbm else vbm
+        hiv = vbm if vam < vbm else vam
+        fv = np.floor(lov) + 1.0
+        cv = int(np.ceil(hiv) - fv)
+        if cv < 0:
+            cv = 0
+        first_v[m] = fv
+        cnt_v[m] = cv
+        if cv > Kv:
+            Kv = cv
+
+    signed_area = 0.5 * pairwise_sum_1d(sa_terms[:n])
+    orient = 1.0 if signed_area >= 0.0 else -1.0
+
+    n_s = 2 + Ku + Kv
+    n_p = n_s - 1
+    n_q = 4 * n_p
+    total_q = n * n_q
+    S = S_buf if n_s <= len(S_buf) else np.empty(n_s, dtype=np.float64)
+    row_start = row_start_buf if n_q <= len(row_start_buf) else np.empty(n_q, dtype=np.float64)
+    row_end = row_end_buf if n_q <= len(row_end_buf) else np.empty(n_q, dtype=np.float64)
+    term_I = term_I_buf if total_q <= len(term_I_buf) else np.empty(total_q, dtype=np.float64)
+    for k in range(total_q):
+        term_I[k] = 0.0
+
+    u_max = float(N) - 1e-9
+    cur_ii = -1
+    cur_jj = -1
+    d00 = d01 = d10 = d11 = f00 = f10 = 0.0
+
+    for m in range(n):
+        S[0] = 0.0
+        idx_s = 1
+        cu = cnt_u[m]
+        if cu > 0:
+            uam = ua[m]
+            du = ub[m] - uam
+            safe_u = 1.0 if du == 0.0 else du
+            fu = first_u[m]
+            for k in range(cu):
+                sk = (fu + k - uam) / safe_u
+                if sk < 0.0:
+                    sk = 0.0
+                elif sk > 1.0:
+                    sk = 1.0
+                S[idx_s] = sk
+                idx_s += 1
+        cv = cnt_v[m]
+        if cv > 0:
+            vam = va[m]
+            dv = vb[m] - vam
+            safe_v = 1.0 if dv == 0.0 else dv
+            fv = first_v[m]
+            for k in range(cv):
+                sk = (fv + k - vam) / safe_v
+                if sk < 0.0:
+                    sk = 0.0
+                elif sk > 1.0:
+                    sk = 1.0
+                S[idx_s] = sk
+                idx_s += 1
+        for ii_s in range(2, idx_s):
+            key = S[ii_s]
+            jj_s = ii_s - 1
+            while jj_s >= 1 and S[jj_s] > key:
+                S[jj_s + 1] = S[jj_s]
+                jj_s -= 1
+            S[jj_s + 1] = key
+        S[idx_s] = 1.0
+        n_pm = idx_s
+
+        ax, ay = P[m, 0], P[m, 1]
+        ex_m, ey_m = e[m, 0], e[m, 1]
+        base_idx = m * n_q
+        for p in range(n_pm):
+            lo = S[p]
+            wid = S[p + 1] - lo
+            if wid == 0.0:
+                c0 = 4 * p
+                row_start[c0] = 0.0
+                row_start[c0 + 1] = 0.0
+                row_start[c0 + 2] = 0.0
+                row_start[c0 + 3] = 0.0
+                row_end[c0] = 0.0
+                row_end[c0 + 1] = 0.0
+                row_end[c0 + 2] = 0.0
+                row_end[c0 + 3] = 0.0
+                continue
+            for q in range(4):
+                col = 4 * p + q
+                s = lo + wid * gx[q]
+                ws = wid * gw[q]
+                X = ax + s * ex_m
+                Y = ay + s * ey_m
+
+                u = (X - x0) / dx
+                v = (Y - x0) / dx
+                if not (0.0 <= u <= N and 0.0 <= v <= N):
+                    return 0.0, True, 0.0
+                if u > u_max:
+                    u = u_max
+                if v > u_max:
+                    v = u_max
+                ii = int(np.floor(u))
+                jj = int(np.floor(v))
+                tu = u - ii
+                wv = v - jj
+
+                if ii != cur_ii or jj != cur_jj:
+                    cur_ii = ii
+                    cur_jj = jj
+                    d00 = d_grid[jj, ii]
+                    d01 = d_grid[jj, ii + 1]
+                    d10 = d_grid[jj + 1, ii]
+                    d11 = d_grid[jj + 1, ii + 1]
+                    f00 = F_grid[jj, ii]
+                    f10 = F_grid[jj + 1, ii]
+
+                row0 = f00 + dx * (d00 * tu + 0.5 * (d01 - d00) * tu * tu)
+                row1 = f10 + dx * (d10 * tu + 0.5 * (d11 - d10) * tu * tu)
+                pot = (1.0 - wv) * row0 + wv * row1
+                term_I[base_idx + col] = ws * pot * ey_m
+
+                r0 = d00 * (1.0 - tu) + d01 * tu
+                r1 = d10 * (1.0 - tu) + d11 * tu
+                kap = (1.0 - wv) * r0 + wv * r1
+
+                row_start[col] = ws * (1.0 - s) * kap
+                row_end[col] = ws * s * kap
+
+        for col in range(4 * n_pm, n_q):
+            row_start[col] = 0.0
+            row_end[col] = 0.0
+        wk_start[m] = pairwise_sum_1d(row_start[:n_q])
+        wk_end[m] = pairwise_sum_1d(row_end[:n_q])
+
+    I = orient * pairwise_sum_1d(term_I[:total_q])
+    neg_g = -gamma_lv
+    g_max = 0.0
+    for m in range(n):
+        mp = (m - 1) if m > 0 else (n - 1)
+        nx_m = e[m, 1]
+        ny_m = -e[m, 0]
+        nx_p = e[mp, 1]
+        ny_p = -e[mp, 0]
+        v = loop[m]
+        gx_v = neg_g * (orient * (wk_start[m] * nx_m + wk_end[mp] * nx_p))
+        gy_v = neg_g * (orient * (wk_start[m] * ny_m + wk_end[mp] * ny_p))
+        gE_out[v, 0] += gx_v
+        gE_out[v, 1] += gy_v
+        agx = -gx_v if gx_v < 0.0 else gx_v
+        agy = -gy_v if gy_v < 0.0 else gy_v
+        if agx > g_max:
+            g_max = agx
+        if agy > g_max:
+            g_max = agy
+    return neg_g * I, False, g_max
+
+
+@njit(cache=True, fastmath=False)
 def tangential_smooth_normals_kernel(verts, tris):
     n = verts.shape[0]
     m = tris.shape[0]
