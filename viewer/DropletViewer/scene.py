@@ -853,6 +853,8 @@ class Scene:
         self.panel = ParameterPanel(plotter)
         self.panel_on = False
         self.add_overlay(self.chart, self.dchart)
+        for fr in self.chart._frames:
+            self.add_overlay(*fr.extras)
         self.frame = None             # the frame shown (for the running data of the panel)
         for bar in plotter.scalar_bars.values():
             fonts.style_scalar_bar(bar)
@@ -938,6 +940,12 @@ class Scene:
         self.place_right_buttons()
         self._apply_visibility()
 
+    def relayout(self):
+        """Window resized: charts and right-hand buttons follow."""
+        for fr in self.chart._frames:
+            fr.place(self.plotter.window_size)
+        self.place_right_buttons()
+
     def place_right_buttons(self):
         """(Re)positions the right-hand buttons for the current window width."""
         w = self.plotter.window_size[0]
@@ -1019,7 +1027,7 @@ class Scene:
             return
         self.plotter.show(title=title, interactive_update=True, auto_close=False)
         self.add_right_buttons()
-        self.plotter.render_window.AddObserver("WindowResizeEvent", lambda *_: self.place_right_buttons())
+        self.plotter.render_window.AddObserver("WindowResizeEvent", lambda *_: self.relayout())
         if self.vcfg.pan_with_right_button:
             enable_right_button_pan(self.plotter)
 

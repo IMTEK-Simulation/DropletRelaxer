@@ -14,6 +14,7 @@ as translucent discs and bands (blue: more hydrophilic than the wall, violet: mo
 In the live window the mesh is redrawn for every recorded frame (every `output.every` iterations, default $200$, or every converged sphere step). Outlines are added with `render=False`, which halved the number of renders ($887\to419$; $120\to75$ s with software OpenGL).
 
 **Charts and progress.** Two charts, axis colours matching the axis tripod ($x$ tomato, $y$ green, $z$ blue), both over the tip $x$-coordinate (sphere centre $x$) with fixed limits from the planned path, one point per converged step:
+Both sit in boxes of equal size at the top, $1.5\,\%$ from the window edges with the gap in the middle, and their plot areas have the same paddings (`DropletViewer.charts.chart_rects`, placed exactly by `vtkChart.AXES_TO_RECT`). The viewer draws the $y$ titles itself; the legend of the force chart is the second line of its title: a dash in each colour before $F_z$, $F_y$, $F_x$, long enough for the line to match the title above.
 
 - *Left:* total surface free energy @eq-total-energy (plus the defect, roughness and sphere patch terms); the axis spans at least the start value $\pm0.1\,\varepsilon$, ticks at multiples of $0.1$ (or $0.2, 0.5, 1, \dots$) with one decimal.
 

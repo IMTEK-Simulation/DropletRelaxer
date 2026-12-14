@@ -172,6 +172,11 @@ bit-identically.
 - Viewer: the energy axis spans at least W(start) -+ 0.1 eps, with ticks at
   multiples of 0.1 (or 0.2, 0.5, 1, ...) labelled with one decimal, so a
   nearly flat path no longer shows ticks of the same rounded value.
+- Viewer: both charts in boxes of equal size, the same distance from the
+  window edges, the gap in the middle and the same paddings around the plot
+  areas. The force legend moved out of the plot into a second line of the y
+  title (coloured dashes before F_z, F_y, F_x), so it no longer covers the
+  curves.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

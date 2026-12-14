@@ -309,3 +309,12 @@ def test_the_energy_axis_spans_at_least_the_start_value_plus_minus_a_tenth():
     assert energy_ticks(2765.1849, 2765.3849) == [2765.2, 2765.3]
     assert energy_ticks(0.0, 3.0) == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
     assert energy_ticks(90.0, 400.0) == [100.0, 200.0, 300.0, 400.0]
+
+
+def test_the_two_charts_are_laid_out_symmetrically():
+    from DropletViewer.charts import chart_rects
+    (b0, p0), (b1, p1) = chart_rects((1400, 900))
+    assert b0[0] == pytest.approx(1400 - (b1[0] + b1[2]))                 # same distance to the edges
+    assert 0.5 * (b0[0] + b0[2] + b1[0]) == pytest.approx(700.0)           # the gap in the middle
+    assert b0[2:] == b1[2:] and p0[2:] == p1[2:]                           # same sizes
+    assert p0[0] - b0[0] == p1[0] - b1[0] and p0[1] - b0[1] == p1[1] - b1[1]   # same paddings

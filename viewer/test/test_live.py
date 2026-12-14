@@ -116,6 +116,25 @@ def test_the_history_slider_snaps_to_the_computed_frames():
     sc.plotter.close()
 
 
+def test_the_force_legend_is_a_second_line_of_its_y_title():
+    from DropletViewer.scene import Scene
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    title = sc.chart._frames[1].y_title
+    labels = [t.GetInput() for _, _, t in title.legend]
+    assert "z" in labels[0] and "y" in labels[1] and "x" in labels[2]     # read upwards: F_z, F_y, F_x
+    ends = [pts.GetPoint(k)[1] for _, pts, _ in title.legend for k in (0, 1)]
+    xs = {pts.GetPoint(k)[0] for _, pts, _ in title.legend for k in (0, 1)}
+    assert len(xs) == 1 and ends == sorted(ends)                          # one line, dashes upwards in order
+    cy = title.title.GetPosition()[1]
+    top = title.legend[-1][2].GetPosition()[1]
+    assert abs(0.5 * (ends[0] + top) - cy) < 15                           # centred on the title (roughly)
+    sc.set_overlays_visible(False)
+    assert not any(a.GetVisibility() for a in title.actors) and not sc.chart._frames[0].box.visible
+    sc.plotter.close()
+
+
 def test_series_arrays():
     win = LiveWindow(ViewerConfig(off_screen=True))
     Driver(short_cfg(), sinks=[win]).run()
