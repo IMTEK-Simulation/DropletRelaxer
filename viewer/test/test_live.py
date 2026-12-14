@@ -54,12 +54,84 @@ def test_the_overlays_can_be_hidden_for_a_clean_snapshot():
     late = sc.plotter.add_text("added while hidden", position=(10, 230))
     sc.add_overlay(extra, late)
     assert not sc.chart.visible and not sc.dchart.visible
-    assert not any(a.GetVisibility() for a in (sc.volume_text, sc.plotter._com_text, extra, late))
+    assert not any(a.GetVisibility() for a in (extra, late))
     assert sc.actor.GetVisibility() and sc.plotter.scalar_bars
     assert sc.plotter.screenshot(return_img=True).std() > 0      # the geometry is still drawn
     sc.set_overlays_visible(True)
     assert sc.chart.visible and sc.dchart.visible and late.GetVisibility()
-    assert all(a.GetVisibility() for a in (sc.volume_text, sc.plotter._com_text, extra))
+    assert extra.GetVisibility()
+    sc.plotter.close()
+
+
+def test_the_parameter_panel_covers_the_window_independently_of_the_overlays():
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    from DropletViewer.scene import Scene
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    sc.show_frame(win.frames[-1])
+    sc.panel_info = lambda: (win.series, {"iteration": 430})
+    bars = list(sc.plotter.scalar_bars.values()) + sc.plotter._bar_captions
+    texts = [t.GetInput() for t in sc.plotter._bar_captions]
+    assert texts[0] == "Convergence" and texts[1].startswith("Mean curvature")   # above and below the bar
+    sc.set_panel_visible(True)
+    assert sc.panel.background.GetVisibility() and sc.panel.columns
+    text = "".join(t.GetInput() for t in sc.panel.columns)
+    sc.add_right_buttons()
+    sc.set_overlays_visible(False)                         # the grey Overlays button does nothing now
+    assert sc.overlays_on and sc.buttons["overlays"][0].usable is False
+    assert "SOLVER WORK" in text and "RUNNING DATA" in text and "centre of mass COM" in text
+    assert not sc.chart.visible and not any(b.GetVisibility() for b in bars)
+    assert sc.overlays_on                                  # the overlay setting itself is untouched
+    sc.set_panel_visible(False)
+    assert not sc.panel.background.GetVisibility()
+    assert all(b.GetVisibility() for b in bars) and sc.chart.visible     # all back as before
+    sc.set_overlays_visible(False)
+    sc.set_panel_visible(True)
+    sc.set_panel_visible(False)
+    assert not sc.chart.visible                            # the overlay setting outlasts the panel
+    sc.set_overlays_visible(True)
+    assert sc.chart.visible
+    assert sc.buttons["overlays"][0].usable                # in colour again
+    sc.add_right_buttons()                                 # mirrored to Play/Save, 10 and 130 px from the right
+    w = sc.plotter.window_size[0]
+    xs = sorted(label.GetPosition()[0] for _, label in sc.buttons.values())   # labels end 6 px left of the buttons
+    assert xs == [w - 164.0, w - 44.0]
+    sc.plotter.close()
+
+
+def test_the_history_slider_snaps_to_the_computed_frames():
+    from DropletViewer.history import make_history_slider
+    from DropletViewer.scene import Scene
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    make_history_slider(sc, win.frames, win.series)
+    slider = next(w for w in sc.plotter.slider_widgets)
+    rep = slider.GetRepresentation()
+    xs = win.series.arrays()["iteration"].astype(float)
+    rep.SetValue(0.6 * xs[1] + 0.4 * xs[2])              # dragged to between two frames ...
+    slider.InvokeEvent("InteractionEvent")
+    assert rep.GetValue() == xs[1]                       # ... the knob rests on the nearer one
+    assert sc.frame is win.frames[1]
+    sc.plotter.close()
+
+
+def test_the_force_legend_is_a_second_line_of_its_y_title():
+    from DropletViewer.scene import Scene
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    title = sc.chart._frames[1].y_title
+    labels = [t.GetInput() for _, _, t in title.legend]
+    assert "z" in labels[0] and "y" in labels[1] and "x" in labels[2]     # read upwards: F_z, F_y, F_x
+    ends = [pts.GetPoint(k)[1] for _, pts, _ in title.legend for k in (0, 1)]
+    xs = {pts.GetPoint(k)[0] for _, pts, _ in title.legend for k in (0, 1)}
+    assert len(xs) == 1 and ends == sorted(ends)                          # one line, dashes upwards in order
+    cy = title.title.GetPosition()[1]
+    top = title.legend[-1][2].GetPosition()[1]
+    assert abs(0.5 * (ends[0] + top) - cy) < 15                           # centred on the title (roughly)
+    sc.set_overlays_visible(False)
+    assert not any(a.GetVisibility() for a in title.actors) and not sc.chart._frames[0].box.visible
     sc.plotter.close()
 
 

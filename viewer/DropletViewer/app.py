@@ -20,6 +20,15 @@ def _viewer_config(table, overrides, off_screen=None):
     return vcfg
 
 
+def work_from_file(rf):
+    """Solver work recorded in a run file (its latest checkpoint), for the
+    parameter panel; the run file holds no wall-clock times."""
+    ck = rf.checkpoint()
+    if ck is None:
+        return {}
+    return {"evaluations": int(ck["scalars"].get("evaluations", 0)), "iteration": int(ck["iteration"])}
+
+
 def _show_latest(scene, rf):
     """Last frame and all chart curves of `rf` on screen."""
     s = series_from_file(rf)
@@ -36,6 +45,7 @@ def replay(path, overrides=(), follow=False, poll_interval_ms=500):
     scene = Scene(run, _viewer_config(rf.viewer_table(), overrides))
     save_dir = os.path.dirname(os.path.abspath(path))
     state = {"n": 0, "slider": False}
+    scene.panel_info = lambda: (series_from_file(rf), work_from_file(rf))
 
     def attach_slider():
         if len(rf) > 1 and not state["slider"]:

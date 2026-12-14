@@ -147,6 +147,36 @@ bit-identically.
 - Viewer: an "Overlays" button in the lower right corner hides the charts,
   readouts, progress bar, slider and the other buttons (and shows them
   again), leaving the geometry and the colour bars for clean snapshots.
+- Viewer: a "Parameters" button next to it lays an overview of the run over
+  the whole window (setup, mesh, cylinder/sphere, quasi-static tolerances,
+  solver, substrate pattern, other non-default settings, solver work). The
+  two right-hand buttons mirror Play/Save and follow a resized window. The
+  panel starts with the running data of the frame shown (W, F_cap, volume,
+  centre of mass and its offset to the obstacle, ...), which replace the
+  readouts at the lower left.
+- Viewer: labels in Lennard-Jones units, "description symbol (unit)": W (eps),
+  F_cap (eps/sigma), x_tip (sigma) in the charts; the two colour bars have the
+  same size and height, a heading above (Convergence; Roughness or
+  Wettability) and the quantity below (|H| (1/sigma); theta (deg)), both
+  centred on the bar. One text style everywhere (DejaVu Sans from
+  matplotlib, for the Greek letters), subscripts as MathText. The cell
+  width of the strip is L_y in the panel (W is the energy).
+- Viewer: every button in its own colour, shown only while it can be used
+  (filled when on, pale when off, grey when inactive, e.g. Overlays under
+  the parameter panel). The history slider sits a little higher, its title
+  at the size of the other titles; tick labels of the wave colour bar get
+  enough decimals to differ.
+- Viewer: the history slider follows a drag frame by frame and its knob
+  snaps to the nearest computed point; the force legend reads F_x, F_y, F_z
+  with subscripts.
+- Viewer: the energy axis spans at least W(start) -+ 0.1 eps, with ticks at
+  multiples of 0.1 (or 0.2, 0.5, 1, ...) labelled with one decimal, so a
+  nearly flat path no longer shows ticks of the same rounded value.
+- Viewer: both charts in boxes of equal size, the same distance from the
+  window edges, the gap in the middle and the same paddings around the plot
+  areas. The force legend moved out of the plot into a second line of the y
+  title (coloured dashes before F_z, F_y, F_x), so it no longer covers the
+  curves.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

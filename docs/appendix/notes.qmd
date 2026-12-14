@@ -937,7 +937,7 @@ the contact line (costs time), to 120-300 only for quick previews.
 - **Centre of mass** (`energy.py:center_of_mass`): the liquid's centroid from the
   closed mesh via the divergence theorem (signed tetrahedra with the origin; the
   base lies in z = 0 and contributes nothing, so it is exact for the closed mesh).
-  Shown bottom-left as `COM = (x, y, z)`, with the xy offset of the COM relative to the sphere centre `COM offset to sphere (xy) = d (dx, dy)` below it, d = sqrt(dx^2+dy^2), (dx, dy) = COM_xy - sphere_xy (updated live and while scrubbing/Play).
+  (Since the parameter panel: listed under *Running data* there instead of in the window.) Shown bottom-left as `COM = (x, y, z)`, with the xy offset of the COM relative to the sphere centre `COM offset to sphere (xy) = d (dx, dy)` below it, d = sqrt(dx^2+dy^2), (dx, dy) = COM_xy - sphere_xy (updated live and while scrubbing/Play).
   Check: the start cone gives z = 10.72 vs. h/4 = 10.76 for an ideal cone.
 - **Save button** (next to Play, available after the run): opens a "Save as"
   dialog (tkinter; falls back to zenity/kdialog, or to `./runs/<timestamp>` if no

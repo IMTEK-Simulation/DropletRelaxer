@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from DropletRelaxer.config import Config, ConfigError  # noqa: E402
 from DropletViewer import cli as vcli  # noqa: E402
-from DropletViewer.charts import chart_axis  # noqa: E402
+from DropletViewer.charts import ITERATION_LABEL, X_LABEL, chart_axis  # noqa: E402
 from DropletViewer.config import ViewerConfig, from_table, scaled  # noqa: E402
 from DropletViewer.history import Series, series_from_file  # noqa: E402
 from DropletViewer.scene import (_clip_polygon, _clip_segment, strip_closure_chains,  # noqa: E402
@@ -123,12 +123,12 @@ def test_update_obstacle_mesh_translates_the_cached_points():
 def test_chart_axis():
     cfg = Config()
     cfg.obstacle.center_start, cfg.obstacle.center_end = (0.0, 0, 125.0), (50.0, 0, 125.0)
-    assert chart_axis(cfg, 1000) == ((-1.5, 51.5), "Tip x-coordinate")
+    assert chart_axis(cfg, 1000) == ((-1.5, 51.5), X_LABEL)
     cfg.obstacle.center_end = (0.0, 0, 125.0)
-    assert chart_axis(cfg, 1000) == ((-1.0, 1.0), "Tip x-coordinate")
+    assert chart_axis(cfg, 1000) == ((-1.0, 1.0), X_LABEL)
     cfg.quasi.enabled = False
-    assert chart_axis(cfg, 1000) == ((0.0, 1000.0), "Iteration")
-    assert chart_axis(cfg, 0) == ((0.0, 1.0), "Iteration")
+    assert chart_axis(cfg, 1000) == ((0.0, 1000.0), ITERATION_LABEL)
+    assert chart_axis(cfg, 0) == ((0.0, 1.0), ITERATION_LABEL)
 
 
 def test_viewer_config_scaling_and_overrides():
@@ -249,3 +249,72 @@ def test_the_substrate_overlays_stay_below_a_fine_contact_line():
     assert overlay_z_unit(fine, 150.0) == pytest.approx(0.02 * 0.29)
     coarse = SimpleNamespace(verts=fine.verts * 100.0, boundary_idx=ring)
     assert overlay_z_unit(coarse, 150.0) == pytest.approx(0.15)                 # unchanged for coarse meshes
+
+
+# -- parameter overview ------------------------------------------------------------------
+
+def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
+    from DropletRelaxer.config import DefectConfig
+    from DropletRelaxer.driver import Driver
+    import dataclasses
+    from DropletViewer import fonts as u
+    from DropletViewer.params import format_columns, parameter_sections
+    from test_driver import Recorder
+    from test_strip import driver_cfg
+
+    cfg = driver_cfg(angle=90.0)
+    cfg.obstacle.enabled = True
+    cfg.obstacle.radius = 30.0
+    cfg.obstacle.center_start, cfg.obstacle.center_end = (0.0, 0.0, 70.0), (2.0, 0.0, 70.0)
+    cfg.quasi.step = 0.5
+    cfg.quasi.tol_balance = 1e-5
+    cfg.defects = [DefectConfig(shape="wave", angle_deg=90.0, wavelength=5.0, contact_angle_deg=87.0)]
+    cfg.output.every = 77                                  # not shown elsewhere: an extra
+    rec = Recorder(stop_at=1)
+    Driver(cfg, sinks=[rec]).run()
+    series = Series(x=[0.0, 0.5, 1.0], iteration=[100, 2100, 5100], step_iters=[100, 2000, 3000],
+                    converged=[True, True, False], energy=[1.0] * 3, volume=[1.0] * 3,
+                    force=[np.zeros(3)] * 3, sphere_center=[np.zeros(3)] * 3)
+    frame = dataclasses.replace(rec.frames[0], index=0, x=0.5)
+    sec = dict(parameter_sections(rec.run, series, {"evaluations": 5100, "iteration": 5100, "elapsed": 10.2,
+                                                     "kernels": "numba"}, frame))
+    run_rows = dict(sec["Running data"])
+    assert run_rows["frame"] == "1 of 3" and run_rows[f"tip x-coordinate {u.X_TIP} ({u.LENGTH})"] == "0.5"
+    assert run_rows[f"volume V ({u.VOLUME})"].startswith(f"{frame.volume:.7g} (target")
+    assert f"centre of mass COM ({u.LENGTH})" in run_rows
+    assert dict(sec["Setup"])["geometry"].startswith("periodic strip")
+    assert dict(sec["Cylinder"])[f"radius R ({u.LENGTH})"] == "30"
+    q = dict(sec["Quasi-static stepping"])
+    assert q[f"step {u.DX_TIP} ({u.LENGTH})"] == "0.5 (4 steps)"
+    assert q[f"tol. force balance ({u.FORCE})"].startswith(f"1e-05 × {u.F_SCALE} = ")
+    assert dict(sec["Substrate"])[f"[0] wave {u.LAMBDA} ({u.LENGTH}), dir. ({u.ANGLE})"] == f"5, 90, {u.DELTA} +0.05234"
+    assert dict(sec["Other non-default settings"])["output.every"] == "77"
+    work = dict(sec["Solver work"])
+    assert work["frames"] == "3 (1 not converged)" and work["iterations, first relaxation (-)"] == "100"
+    assert work["iterations per step (-)"] == "mean 2500, median 2500, max 3000"
+    assert work["time per iteration (ms)"] == "2.00" and work["kernels"] == "numba"
+    cols = format_columns(parameter_sections(rec.run, series), n_columns=2)
+    assert len(cols) == 2 and "RUNNING DATA" in cols[0] and "SOLVER WORK" in cols[1]
+    assert f"{u.THETA}_c" in "".join(cols) and "$" not in "".join(cols)     # plain text without MathText
+    n0, n1 = (len(c.splitlines()) for c in cols)
+    assert abs(n0 - n1) < 12                                 # roughly balanced
+
+
+def test_the_energy_axis_spans_at_least_the_start_value_plus_minus_a_tenth():
+    from DropletViewer.charts import energy_range
+    assert energy_range([2765.2849, 2765.2835, 2765.2852]) == [2765.2849 - 0.1, 2765.2849 + 0.1]
+    lo, hi = energy_range([100.0, 99.0, 100.05])
+    assert lo == pytest.approx(99.0 - 0.055) and hi == pytest.approx(100.1)   # widened only below
+    from DropletViewer.charts import energy_ticks
+    assert energy_ticks(2765.1849, 2765.3849) == [2765.2, 2765.3]
+    assert energy_ticks(0.0, 3.0) == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+    assert energy_ticks(90.0, 400.0) == [100.0, 200.0, 300.0, 400.0]
+
+
+def test_the_two_charts_are_laid_out_symmetrically():
+    from DropletViewer.charts import chart_rects
+    (b0, p0), (b1, p1) = chart_rects((1400, 900))
+    assert b0[0] == pytest.approx(1400 - (b1[0] + b1[2]))                 # same distance to the edges
+    assert 0.5 * (b0[0] + b0[2] + b1[0]) == pytest.approx(700.0)           # the gap in the middle
+    assert b0[2:] == b1[2:] and p0[2:] == p1[2:]                           # same sizes
+    assert p0[0] - b0[0] == p1[0] - b1[0] and p0[1] - b0[1] == p1[1] - b1[1]   # same paddings

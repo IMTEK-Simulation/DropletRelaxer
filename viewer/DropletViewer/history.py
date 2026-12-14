@@ -5,6 +5,8 @@ import os
 
 import numpy as np
 
+from . import buttons, fonts
+from .charts import ITERATION_LABEL
 from .video import record_video, write_frame_table
 
 
@@ -66,12 +68,23 @@ def make_history_slider(scene, frames, series, save_dir=None):
     x_arr, x_label = s["x"].astype(float), scene.x_label
     if np.ptp(x_arr) < 1e-9:
         x_arr = s["iteration"].astype(float)
-        x_label = "Iteration"
+        x_label = ITERATION_LABEL
     n = len(x_arr)
     state = {"idx": n - 1, "playing": False}
 
+    widgets = {}                  # the slider, once created (the callback runs during its creation)
+
     def callback(value):
         idx = int(np.argmin(np.abs(x_arr - value)))   # nearest recorded frame
+        # The knob snaps to that frame's x while it is dragged, so it only
+        # ever rests on computed points.
+        if "slider" in widgets:
+            rep = widgets["slider"].GetRepresentation()
+            if rep.GetValue() != float(x_arr[idx]):
+                rep.SetValue(float(x_arr[idx]))
+        if idx == state.get("shown"):
+            return                # same frame as before: nothing to redraw
+        state["shown"] = idx
         scene.show_frame(frames[idx])
         # The curves stay the full, finished run; only the markers move.
         scene.mark(s["x"][idx], s["energy"][idx], s["force"][idx])
@@ -95,9 +108,16 @@ def make_history_slider(scene, frames, series, save_dir=None):
         rng=[lo, hi],
         value=float(x_arr[-1]),
         title=x_label,
-        pointa=(0.22, 0.05), pointb=(0.78, 0.05),
+        pointa=(0.22, 0.09), pointb=(0.78, 0.09),     # room for its title below, above the window edge
         style="modern",
+        interaction_event="always",                    # follow the drag frame by frame
     )
+    widgets["slider"] = slider
+    rep = slider.GetRepresentation()
+    fonts.style(rep.GetTitleProperty(), bold=True)
+    fonts.style(rep.GetLabelProperty())
+    rep.SetTitleHeight(0.022)                          # about the 12 pt of the other titles
+    rep.SetLabelHeight(0.022)
 
     def show_index(idx):
         value = float(x_arr[idx])
@@ -138,8 +158,9 @@ def make_history_slider(scene, frames, series, save_dir=None):
 
     play_button = plotter.add_checkbox_button_widget(
         _toggle_play, value=False, position=(10.0, 10.0), size=28,
-        color_on="#2ca02c", color_off="lightgray",
+        color_on=buttons.PLAY, color_off="lightgray",
     )
+    buttons.paint(play_button, buttons.PLAY)
     play_text = plotter.add_text("Play", position=(44, 14), font_size=10, color="black")
     scene.add_overlay(slider, play_button, play_text)
 
@@ -178,8 +199,9 @@ def make_history_slider(scene, frames, series, save_dir=None):
 
         save_button = plotter.add_checkbox_button_widget(
             _save_pressed, value=False, position=(100.0, 10.0), size=28,
-            color_on="#1f77b4", color_off="lightgray",
+            color_on=buttons.SAVE, color_off="lightgray",
         )
+        buttons.paint(save_button, buttons.SAVE)
         save_text = plotter.add_text("Save", position=(134, 14), font_size=10, color="black")
         scene.add_overlay(save_button, save_text)
 
