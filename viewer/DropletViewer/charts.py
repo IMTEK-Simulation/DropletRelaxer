@@ -4,6 +4,11 @@ the force of the liquid on the sphere, plus the diamond markers on them."""
 import numpy as np
 import pyvista as pv
 
+from . import fonts
+
+X_LABEL = fonts.label("Tip x-coordinate", "x_tip", fonts.LENGTH)
+ITERATION_LABEL = fonts.label("Iteration", "n", fonts.NONE)
+
 
 def chart_axis(config, total_iters):
     """(x_range, x_label) of the charts for a run: the planned sphere path's
@@ -12,8 +17,8 @@ def chart_axis(config, total_iters):
         x0c, x1c = float(config.obstacle.center_start[0]), float(config.obstacle.center_end[0])
         x_range = ((x0c - 1.0, x0c + 1.0) if x1c == x0c
                    else (x0c - 0.03 * (x1c - x0c), x1c + 0.03 * (x1c - x0c)))
-        return x_range, "Tip x-coordinate"
-    return (0.0, float(max(total_iters, 1))), "Iteration"
+        return x_range, X_LABEL
+    return (0.0, float(max(total_iters, 1))), ITERATION_LABEL
 
 
 # Colours of the axes tripod (pyvista's add_axes_at_origin): x tomato,
@@ -51,7 +56,7 @@ class _Marker:
             self.chart.SetPlotCorner(self.plot, 1)
 
 
-def make_energy_chart(plotter, x_range, x_label="Tip x-coordinate"):
+def make_energy_chart(plotter, x_range, x_label=X_LABEL):
     """Two 2D line-chart overlays docked at the top of the render window,
     side by side: the surface free energy (left) and the force of the liquid on
     the sphere, components Fx/Fy/Fz in the colours of the axes tripod (right).
@@ -68,17 +73,18 @@ def make_energy_chart(plotter, x_range, x_label="Tip x-coordinate"):
     chart.background_color = (1.0, 1.0, 1.0, 0.55)
     chart.border_color = (0.3, 0.3, 0.3)
     chart.x_label = x_label
-    chart.y_label = "Surface free energy"
+    chart.y_label = fonts.label("Surface free energy", "W", fonts.ENERGY)
     chart.x_range = x_range
     line = chart.line([x_range[0]], [0], color="#7b3294", width=3)
     marker = _Marker(chart, "#1b1b1b")
+    fonts.style_chart(chart)
     plotter.add_chart(chart)
 
     dchart = pv.Chart2D(size=(0.42, 0.33), loc=(0.53, 0.65))
     dchart.background_color = (1.0, 1.0, 1.0, 0.55)
     dchart.border_color = (0.3, 0.3, 0.3)
     dchart.x_label = x_label
-    dchart.y_label = "Capillary force"
+    dchart.y_label = fonts.label("Capillary force", "F_cap", fonts.FORCE)
     dchart.x_range = x_range
     dchart._line_x = dchart.line([x_range[0]], [0], color=_COL_X, width=2, label="Fx")
     dchart._line_y = dchart.line([x_range[0]], [0], color=_COL_Y, width=2, label="Fy")
@@ -88,6 +94,7 @@ def make_energy_chart(plotter, x_range, x_label="Tip x-coordinate"):
     _leg.GetBrush().SetColor(255, 255, 255, 0)
     dmarker = _Marker(dchart, _COL_Z)
     dmarker._aux = {"fx": _Marker(dchart, _COL_X), "fy": _Marker(dchart, _COL_Y)}
+    fonts.style_chart(dchart)
     plotter.add_chart(dchart)
     return chart, line, marker, dchart, dline, dmarker
 

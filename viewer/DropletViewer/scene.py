@@ -14,10 +14,43 @@ import vtk
 from DropletRelaxer.energy import mean_curvature
 
 from .charts import chart_axis, make_energy_chart, update_energy_chart
+from . import fonts
 from .config import scaled
 from .interaction import enable_right_button_pan
 
-_SCALAR_BAR_TITLE = "mean curvature |H|"
+_SCALAR_BAR_TITLE = "Convergence"
+_CURVATURE_CAPTION = f"Mean curvature\n|H| ({fonts.CURVATURE})"
+
+# Both colour bars (curvature on the right, contact angle of the substrate
+# pattern on the left) have the same size and height: between the buttons
+# at the bottom and the charts (y >= 0.65) at the top, 1.5 % from the edge.
+_BAR = {"vertical": True, "position_y": 0.17, "width": 0.06, "height": 0.40,
+        "title_font_size": fonts.SIZE, "label_font_size": fonts.SIZE, "color": "black"}
+LEFT_BAR = dict(_BAR, position_x=0.015)
+RIGHT_BAR = dict(_BAR, position_x=1.0 - 0.015 - 0.06)
+
+
+def add_bar_caption(plotter, text, side):
+    """The quantity of a colour bar ('description symbol (unit)') below it,
+    flush with the window edge of its `side` ("left"/"right"); the bar's
+    own title above it names the topic. The captions are kept in
+    plotter._bar_captions (shown and hidden with the colour bars)."""
+    t = vtk.vtkTextActor()
+    t.SetInput(text)
+    t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+    left = side == "left"
+    t.SetPosition(0.015 if left else 0.985, _BAR["position_y"] - 0.01)
+    tp = fonts.style(t.GetTextProperty())
+    tp.SetVerticalJustificationToTop()
+    if left:
+        tp.SetJustificationToLeft()
+    else:
+        tp.SetJustificationToRight()
+    plotter.add_actor(t, reset_camera=False, render=False)
+    if not hasattr(plotter, "_bar_captions"):
+        plotter._bar_captions = []
+    plotter._bar_captions.append(t)
+    return t
 
 
 def tris_to_pyvista_faces(tris):
@@ -45,18 +78,11 @@ def _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg):
         nan_color="lightgray",  # the flat substrate base (no curvature) -- see substrate.py
         scalar_bar_args={
             "title": _SCALAR_BAR_TITLE,
-            # Vertical, docked to the right edge, but kept clear of the
-            # chart overlays above it (the energy chart occupies y in
-            # roughly [0.70, 0.98], and the derivative chart right below
-            # it [0.57, 0.69] -- see make_energy_chart's loc/size) by
-            # capping its own height well below both.
-            "vertical": True,
-            "position_x": 0.88,
-            "position_y": 0.17,       # like the left colour bar: clear of the buttons below,
-            "width": 0.08,            # below the charts (y >= 0.65) above
-            "height": 0.40,
+            **RIGHT_BAR,
         },
     )
+    if not getattr(plotter, "_curvature_caption", None):
+        plotter._curvature_caption = add_bar_caption(plotter, _CURVATURE_CAPTION, "right")
     return mesh, actor
 
 
@@ -169,54 +195,7 @@ def make_plotter(verts0, tris, boundary_idx, vis_cfg, strip=None):
         _cap.SetWidth(_cap.GetWidth() * 0.25)
         _cap.SetHeight(_cap.GetHeight() * 0.25)
 
-    # Live volume readout: the volume penalty (Eq. penalty in the math
-    # document) only ever pulls TOWARDS the target volume, it doesn't
-    # enforce it exactly (see solver.py/SolverConfig.volume_penalty),
-    # so the actual current volume is worth watching directly rather
-    # than trusting it "must" be constant. A CornerAnnotation (cheap:
-    # `set_text` just replaces the string, no new actor/re-layout) in
-    # the bottom-right corner, clear of the slider (which only spans
-    # x in [0.22, 0.78]) and the Play button (bottom-LEFT) below it.
-    # The three readouts (COM, COM xy-offset, volume) sit together at the
-    # bottom left, stacked above the Play/Save buttons (pixel positions).
-    volume_text = plotter.add_text("V = --", position=(10, 48),
-                                    font_size=10, color="black")
-
-    # Centre of mass of the liquid, bottom-left (a pixel position slightly
-    # above the Play/Save buttons of the history slider, which sit at the very
-    # bottom left, so the two never overlap).
-    plotter._com_text = plotter.add_text("COM = --", position=(10, 86),
-                                         font_size=10, color="black")
-    plotter._com_dev_text = plotter.add_text("COM offset to sphere (xy) = --", position=(10, 67),
-                                             font_size=10, color="black")
-
-    return plotter, mesh, actor, volume_text
-
-
-def update_volume_text(volume_text, V, V0):
-    """Refreshes the bottom-left volume readout (third line of the info block) (see make_plotter) with
-    the CURRENT volume and its deviation from the target -- both as an
-    absolute number and as a percentage, since a "small" absolute
-    deviation can still be a large fraction of a small target volume or
-    vice versa. Deliberately shown every render, not just at the end,
-    so a deviation that creeps up over the course of a run (e.g. while
-    the sphere obstacle is actively pressing into the surface, see
-    "Sphere obstacle" in the README) is visible as it happens rather
-    than only in the final printout."""
-    dev = V - V0
-    pct = 100.0 * dev / V0 if V0 != 0 else 0.0
-    volume_text.SetInput(f"V = {V:.5g}  (target {V0:.5g}, {dev:+.4g} / {pct:+.3f}%)")
-
-
-def update_com_text(plotter, com, d):
-    """Refreshes the bottom-left centre-of-mass readout (see make_plotter);
-    `d` is the xy offset COM - sphere centre (analysis.com_xy_offset_to_sphere)."""
-    txt = getattr(plotter, "_com_text", None)
-    if txt is not None and com is not None:
-        txt.SetInput(f"COM = ({com[0]:+.3f}, {com[1]:+.3f}, {com[2]:.3f})")
-        dev = getattr(plotter, "_com_dev_text", None)
-        if dev is not None:
-            dev.SetInput(f"COM offset to sphere (xy) = {np.hypot(*d):.4g}  (dx {d[0]:+.3g}, dy {d[1]:+.3g})")
+    return plotter, mesh, actor
 
 
 def update_mesh(mesh, verts, tris, boundary_idx, curvature=None):
@@ -431,17 +410,12 @@ def make_wave_surface(plotter, defects, wall_angle_deg, extent, size, opacity=0.
         plane, scalars="theta_wave", cmap=cmap, clim=[wall_angle_deg - dev, wall_angle_deg + dev],
         opacity=opacity, lighting=False, show_edges=False,
         scalar_bar_args={
-            "title": "theta_Y\n[deg]",
-            "vertical": True,
-            "position_x": 0.015,
-            "position_y": 0.17,
-            "width": 0.06,
-            "height": 0.40,
+            "title": "Wettability",
             "fmt": "%.0f",
-            "title_font_size": 12,
-            "label_font_size": 12,
+            **LEFT_BAR,
         },
     )
+    add_bar_caption(plotter, f"Contact angle\n{fonts.THETA}_Y ({fonts.ANGLE})", "left")
     return plane
 
 
@@ -479,17 +453,12 @@ def make_roughness_surface(plotter, field, extent, size, opacity=0.75, cmap="coo
         plane, scalars="theta_eff", cmap=cmap, clim=[th0 - dev, th0 + dev],
         opacity=opacity, lighting=False, show_edges=False, nan_color="lightgray",
         scalar_bar_args={
-            "title": "theta_eff\n[deg]",
-            "vertical": True,
-            "position_x": 0.015,
-            "position_y": 0.17,
-            "width": 0.06,
-            "height": 0.40,      # like the right colorbar; above the info text, below the charts
+            "title": "Roughness",
             "fmt": "%.0f",
-            "title_font_size": 12,
-            "label_font_size": 12,
+            **LEFT_BAR,
         },
     )
+    add_bar_caption(plotter, f"Contact angle\n{fonts.THETA}_eff ({fonts.ANGLE})", "left")
     return plane
 
 
@@ -740,41 +709,40 @@ class ParameterPanel:
         self.background.SetMapper(mapper)
         self.background.GetProperty().SetColor(1.0, 1.0, 1.0)
         self.background.GetProperty().SetOpacity(opacity)
-        self.title = self._text(0.03, 0.97, 16)
+        self.title = self._text(0.03, 0.97, 16, bold=True)
         self.title.SetInput("Parameters")
-        self.title.GetTextProperty().BoldOn()
         self.columns = []
         plotter.add_actor(self.background, reset_camera=False, render=False)
         plotter.add_actor(self.title, reset_camera=False, render=False)
         self.set_visible(False)
 
-    def _text(self, x, y, size):
+    def _text(self, x, y, size, bold=False):
         t = vtk.vtkTextActor()
         t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
         t.SetPosition(x, y)
-        tp = t.GetTextProperty()
-        tp.SetFontFamilyToCourier()
-        tp.SetFontSize(size)
-        tp.SetColor(0.0, 0.0, 0.0)
+        tp = fonts.style(t.GetTextProperty(), size=size, bold=bold, mono=not bold)
         tp.SetVerticalJustificationToTop()
         return t
 
     def set_text(self, columns, window_size=(800, 800)):
-        """One text column per string of `columns`, side by side."""
-        for t in self.columns:
-            self.plotter.remove_actor(t, render=False)
+        """One text column per string of `columns`, side by side (the text
+        actors are kept while the number of columns stays)."""
+        if len(columns) != len(self.columns):
+            for t in self.columns:
+                self.plotter.remove_actor(t, render=False)
+            n = max(len(columns), 1)
+            self.columns = [self._text(0.03 + k * 0.94 / n, 0.91, 12) for k in range(len(columns))]
+            for t in self.columns:
+                self.plotter.add_actor(t, reset_camera=False, render=False)
         w, h = window_size
         n = max(len(columns), 1)
         longest = max((len(line) for c in columns for line in c.splitlines()), default=1)
         lines = max((len(c.splitlines()) for c in columns), default=1)
-        # Courier: a character is ~0.6 font sizes wide, a line ~1.2 high
+        # monospace: a character is ~0.6 font sizes wide, a line ~1.2 high
         size = int(min(0.94 * w / n / (0.6 * longest), 0.86 * h / (1.2 * lines), 16))
-        self.columns = []
-        for k, text in enumerate(columns):
-            t = self._text(0.03 + k * 0.94 / n, 0.91, max(size, 6))
+        for t, text in zip(self.columns, columns):
             t.SetInput(text)
-            self.plotter.add_actor(t, reset_camera=False, render=False)
-            self.columns.append(t)
+            t.GetTextProperty().SetFontSize(max(size, 6))
         self.set_visible(self.background.GetVisibility())
 
     def set_visible(self, on):
@@ -809,8 +777,8 @@ class Scene:
         self.strip = None             # (W, cell widths of copies per side) on the periodic strip
         if cfg.mesh.geometry == "strip":
             self.strip = (cfg.mesh.strip_width, max(float(vcfg.strip_images), 0.0))
-        plotter, mesh, actor, volume_text = make_plotter(run.verts, run.tris, run.boundary_idx, vcfg, self.strip)
-        self.plotter, self.mesh, self.actor, self.volume_text = plotter, mesh, actor, volume_text
+        plotter, mesh, actor = make_plotter(run.verts, run.tris, run.boundary_idx, vcfg, self.strip)
+        self.plotter, self.mesh, self.actor = plotter, mesh, actor
         self.image_actors = []
         self.closure = None           # strip: (base mesh, caps mesh, chains) for display
         self.closure_actors = []
@@ -846,7 +814,6 @@ class Scene:
                                  self.obstacle_base_points)
         self.wetting_actor = None
         self.ring_actor = update_ring_outline(plotter, None, run.verts[run.boundary_idx], self.strip is not None)
-        update_volume_text(volume_text, run.V0, run.V0)
         if self.strip is not None:
             # frame the cell, its periodic images and the substrate under them
             plotter.reset_camera(render=False)
@@ -861,7 +828,10 @@ class Scene:
         # of the scene (live window, replay) for the solver-work section.
         self.panel = ParameterPanel(plotter)
         self.panel_on = False
-        self.add_overlay(self.chart, self.dchart, volume_text, plotter._com_text, plotter._com_dev_text)
+        self.add_overlay(self.chart, self.dchart)
+        self.frame = None             # the frame shown (for the running data of the panel)
+        for bar in plotter.scalar_bars.values():
+            fonts.style_scalar_bar(bar)
         self.panel_info = None
         self.buttons = {}             # right-hand buttons: name -> (widget, label)
 
@@ -879,8 +849,8 @@ class Scene:
 
     def _apply_visibility(self):
         _set_visible(self.overlays, self._overlays_shown())
-        for bar in self.plotter.scalar_bars.values():          # the colour bars stay, except under the panel
-            bar.SetVisibility(int(not self.panel_on))
+        for bar in list(self.plotter.scalar_bars.values()) + getattr(self.plotter, "_bar_captions", []):
+            bar.SetVisibility(int(not self.panel_on))          # the colour bars stay, except under the panel
         self.panel.set_visible(self.panel_on)
         for name, state in (("overlays", self.overlays_on), ("parameters", self.panel_on)):
             if name in self.buttons:
@@ -899,16 +869,23 @@ class Scene:
         anew from the run and, via `panel_info`, the frames so far)."""
         self.panel_on = bool(on)
         if self.panel_on:
-            from .params import format_columns, parameter_sections
-            series, work = self.panel_info() if self.panel_info is not None else (None, None)
-            self.panel.set_text(format_columns(parameter_sections(self.run, series, work)),
-                                self.plotter.window_size)
+            self.refresh_panel()
         self._apply_visibility()
 
+    def refresh_panel(self):
+        """New text for the parameter panel: running data of the frame shown,
+        settings, solver work so far. Called on opening and, while it is
+        open, with every frame shown."""
+        from .params import format_columns, parameter_sections
+        series, work = self.panel_info() if self.panel_info is not None else (None, None)
+        self.panel.set_text(format_columns(parameter_sections(self.run, series, work, self.frame)),
+                            self.plotter.window_size)
+
     # Right-hand buttons, mirroring Play/Save (or Stop) on the left: the
-    # outer one at 10 px from the right edge, the inner one 90 px further in,
-    # labels right-aligned to the left of each button.
-    _RIGHT = (("overlays", 10.0, "Overlays", "#ff7f0e"), ("parameters", 100.0, "Parameters", "#9467bd"))
+    # outer one at 10 px from the right edge, the inner one 120 px further in
+    # (room for the "Overlays" label between them), labels right-aligned to
+    # the left of each button.
+    _RIGHT = (("overlays", 10.0, "Overlays", "#ff7f0e"), ("parameters", 130.0, "Parameters", "#9467bd"))
     _SIZE = 28
 
     def add_right_buttons(self):
@@ -1050,8 +1027,9 @@ class Scene:
         """Mesh, sphere, contact lines and readouts of the Frame `f`."""
         self._set_mesh(f.epoch, f.verts, f.tris, f.boundary_idx, f.curvature)
         self._set_lines(f.verts, f.boundary_idx, f.sphere_center, f.wetted_loop)
-        update_com_text(self.plotter, f.com, f.com_offset_xy)
-        update_volume_text(self.volume_text, f.volume, self.run.V0)
+        self.frame = f
+        if self.panel_on:
+            self.refresh_panel()
 
     def show_mesh(self, epoch, verts, tris, boundary_idx, sphere_center=None, wetted_loop=None):
         """An unrecorded state, e.g. the new mesh right after a remesh: the

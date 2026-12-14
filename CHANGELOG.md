@@ -150,8 +150,15 @@ bit-identically.
 - Viewer: a "Parameters" button next to it lays an overview of the run over
   the whole window (setup, mesh, cylinder/sphere, quasi-static tolerances,
   solver, substrate pattern, other non-default settings, solver work). The
-  two right-hand buttons mirror Play/Save and follow a resized window; the
-  curvature colour bar moved up to y = 0.17 .. 0.57, like the left one.
+  two right-hand buttons mirror Play/Save and follow a resized window. The
+  panel starts with the running data of the frame shown (W, F_cap, volume,
+  centre of mass and its offset to the obstacle, ...), which replace the
+  readouts at the lower left.
+- Viewer: labels in Lennard-Jones units, "description symbol (unit)": W (eps),
+  F_cap (eps/sigma), x_tip (sigma) in the charts; the two colour bars have the
+  same size and height, a heading above (Convergence; Roughness or
+  Wettability) and the quantity below (|H| (1/sigma); theta (deg)). One text
+  style everywhere (DejaVu Sans from matplotlib, for the Greek letters).
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

@@ -8,7 +8,9 @@ what is stored there, so a window on a finished run, on a run in progress
 (`droplet-view --follow`) and the live window show the same.
 
 **Window.** The surface is coloured by the unsigned curvature of @sec-mean-curvature; the ring is a cyan tube, the contact line on the sphere is lime. Chemical defects are drawn on the substrate
-as translucent discs and bands (blue: more hydrophilic than the wall, violet: more hydrophobic). A three-line block at the lower left shows the centre of mass, its $xy$-offset to the sphere centre and the volume.
+as translucent discs and bands (blue: more hydrophilic than the wall, violet: more hydrophobic). The centre of mass, its $xy$-offset to the sphere centre and the volume are listed under *Running data* in the parameter panel (below).
+
+**Labels and units.** Axis and colour bar titles read "description symbol (unit)" in Lennard-Jones units: lengths in $\sigma$, energies in $\varepsilon$ (the solver itself is unit-free; a run in these units has `gamma_lv` in $\varepsilon/\sigma^2$). The charts show the surface free energy $W$ ($\varepsilon$) and the capillary force $F_\mathrm{cap}$ ($\varepsilon/\sigma$) over the tip coordinate $x_\mathrm{tip}$ ($\sigma$). The two colour bars have the same size and height, between the buttons and the charts: on the right *Convergence* with the mean curvature $|H|$ ($1/\sigma$) as caption below the bar, on the left *Roughness* or *Wettability* (waves) with the contact angle $\theta_\mathrm{eff}$ or $\theta_Y$ (°). All text uses one style, sans serif 12 pt, titles bold: DejaVu Sans from matplotlib's font folder, because VTK's own fonts lack the Greek lowercase letters (`DropletViewer.fonts`; without it the letters are spelled out).
 In the live window the mesh is redrawn for every recorded frame (every `output.every` iterations, default $200$, or every converged sphere step). Outlines are added with `render=False`, which halved the number of renders ($887\to419$; $120\to75$ s with software OpenGL).
 
 **Charts and progress.** Two charts, axis colours matching the axis tripod ($x$ tomato, $y$ green, $z$ blue), both over the tip $x$-coordinate (sphere centre $x$) with fixed limits from the planned path, one point per converged step:
@@ -21,13 +23,17 @@ Window and charts are only updated when a step has converged; in between a progr
 
 **Overlays and parameters.** Two buttons in the lower right corner mirror
 Play/Save (or Stop) on the left, and follow the window edge when it is
-resized. *Overlays* (orange) hides the charts, the readouts, the progress
+resized. *Overlays* (orange) hides the charts, the progress
 bar, the history slider and the buttons on the left, and shows them again;
 the geometry, the colour bars and the two right buttons remain, for a clean
 snapshot of the configuration (`DropletViewer.scene.Scene.set_overlays_visible`;
 widgets that appear later, such as the slider after the run, follow the
 current setting). *Parameters* (violet) lays an overview over the whole
-window (80 % opaque), independent of the overlay setting: geometry, volume,
+window (80 % opaque), independent of the overlay setting, every value with
+its unit. First the *running data* of the frame shown (frame, iteration,
+$x_\mathrm{tip}$, iterations of the step, $W$, $F_\mathrm{cap}$, volume and its
+deviation, area, centre of mass, its offset to the obstacle, gap; updated
+with every frame while the panel is open), then geometry, volume,
 surface tension and contact angles, the mesh (vertex count, contact-line
 edge length, refinement), the cylinder or sphere and its path, the
 quasi-static tolerances, the solver settings, the defects and waves (with
@@ -35,8 +41,7 @@ their amplitude $\delta$) and the roughness, every other setting that differs
 from its default, and the solver work so far (iterations of the first
 relaxation and per step, evaluations per iteration; in the live window also
 the time per iteration and the kernels in use). It is built anew each time
-it opens (`DropletViewer.params.parameter_sections`). The colour bar of the
-curvature sits like the one on the left, between the buttons and the charts.
+it opens (`DropletViewer.params.parameter_sections`).
 
 **Save.** After a run, the Save button (next to Play) records the replay into
 `run.mp4` in the run's folder (imageio with ffmpeg, falling back to GIF; up to

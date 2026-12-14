@@ -5,6 +5,8 @@ import os
 
 import numpy as np
 
+from . import fonts
+from .charts import ITERATION_LABEL
 from .video import record_video, write_frame_table
 
 
@@ -66,7 +68,7 @@ def make_history_slider(scene, frames, series, save_dir=None):
     x_arr, x_label = s["x"].astype(float), scene.x_label
     if np.ptp(x_arr) < 1e-9:
         x_arr = s["iteration"].astype(float)
-        x_label = "Iteration"
+        x_label = ITERATION_LABEL
     n = len(x_arr)
     state = {"idx": n - 1, "playing": False}
 
@@ -98,6 +100,9 @@ def make_history_slider(scene, frames, series, save_dir=None):
         pointa=(0.22, 0.05), pointb=(0.78, 0.05),
         style="modern",
     )
+    rep = slider.GetRepresentation()
+    fonts.style(rep.GetTitleProperty(), bold=True)
+    fonts.style(rep.GetLabelProperty())
 
     def show_index(idx):
         value = float(x_arr[idx])

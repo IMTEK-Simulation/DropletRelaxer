@@ -16,7 +16,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 
 from DropletRelaxer.config import Config, ConfigError  # noqa: E402
 from DropletViewer import cli as vcli  # noqa: E402
-from DropletViewer.charts import chart_axis  # noqa: E402
+from DropletViewer.charts import ITERATION_LABEL, X_LABEL, chart_axis  # noqa: E402
 from DropletViewer.config import ViewerConfig, from_table, scaled  # noqa: E402
 from DropletViewer.history import Series, series_from_file  # noqa: E402
 from DropletViewer.scene import (_clip_polygon, _clip_segment, strip_closure_chains,  # noqa: E402
@@ -123,12 +123,12 @@ def test_update_obstacle_mesh_translates_the_cached_points():
 def test_chart_axis():
     cfg = Config()
     cfg.obstacle.center_start, cfg.obstacle.center_end = (0.0, 0, 125.0), (50.0, 0, 125.0)
-    assert chart_axis(cfg, 1000) == ((-1.5, 51.5), "Tip x-coordinate")
+    assert chart_axis(cfg, 1000) == ((-1.5, 51.5), X_LABEL)
     cfg.obstacle.center_end = (0.0, 0, 125.0)
-    assert chart_axis(cfg, 1000) == ((-1.0, 1.0), "Tip x-coordinate")
+    assert chart_axis(cfg, 1000) == ((-1.0, 1.0), X_LABEL)
     cfg.quasi.enabled = False
-    assert chart_axis(cfg, 1000) == ((0.0, 1000.0), "Iteration")
-    assert chart_axis(cfg, 0) == ((0.0, 1.0), "Iteration")
+    assert chart_axis(cfg, 1000) == ((0.0, 1000.0), ITERATION_LABEL)
+    assert chart_axis(cfg, 0) == ((0.0, 1.0), ITERATION_LABEL)
 
 
 def test_viewer_config_scaling_and_overrides():
@@ -256,6 +256,8 @@ def test_the_substrate_overlays_stay_below_a_fine_contact_line():
 def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
     from DropletRelaxer.config import DefectConfig
     from DropletRelaxer.driver import Driver
+    import dataclasses
+    from DropletViewer import fonts as u
     from DropletViewer.params import format_columns, parameter_sections
     from test_driver import Recorder
     from test_strip import driver_cfg
@@ -273,18 +275,24 @@ def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
     series = Series(x=[0.0, 0.5, 1.0], iteration=[100, 2100, 5100], step_iters=[100, 2000, 3000],
                     converged=[True, True, False], energy=[1.0] * 3, volume=[1.0] * 3,
                     force=[np.zeros(3)] * 3, sphere_center=[np.zeros(3)] * 3)
+    frame = dataclasses.replace(rec.frames[0], index=0, x=0.5)
     sec = dict(parameter_sections(rec.run, series, {"evaluations": 5100, "iteration": 5100, "elapsed": 10.2,
-                                                     "kernels": "numba"}))
+                                                     "kernels": "numba"}, frame))
+    run_rows = dict(sec["Running data"])
+    assert run_rows["frame"] == "1 of 3" and run_rows[f"tip x-coordinate x_tip ({u.LENGTH})"] == "0.5"
+    assert run_rows[f"volume V ({u.VOLUME})"].startswith(f"{frame.volume:.7g} (target")
+    assert f"centre of mass COM ({u.LENGTH})" in run_rows
     assert dict(sec["Setup"])["geometry"].startswith("periodic strip")
-    assert dict(sec["Cylinder"])["radius"] == "30"
+    assert dict(sec["Cylinder"])[f"radius R ({u.LENGTH})"] == "30"
     q = dict(sec["Quasi-static stepping"])
-    assert q["step"] == "0.5 (4 steps)" and q["force balance"].startswith("1e-05")
-    assert dict(sec["Substrate"])["[0] wave"] == "lambda 5, 90 deg, delta +0.05234"
+    assert q[f"step dx_tip ({u.LENGTH})"] == "0.5 (4 steps)"
+    assert q[f"tol. force balance ({u.FORCE})"].startswith("1e-05 x")
+    assert dict(sec["Substrate"])[f"[0] wave {u.LAMBDA} ({u.LENGTH}), dir. ({u.ANGLE})"] == f"5, 90, {u.DELTA} +0.05234"
     assert dict(sec["Other non-default settings"])["output.every"] == "77"
     work = dict(sec["Solver work"])
-    assert work["frames"] == "3 (1 not converged)" and work["first relaxation"] == "100 iterations"
-    assert work["per step"] == "mean 2500, median 2500, max 3000"
-    assert work["time"] == "10 s, 2.00 ms per iteration" and work["kernels"] == "numba"
+    assert work["frames"] == "3 (1 not converged)" and work["iterations, first relaxation (-)"] == "100"
+    assert work["iterations per step (-)"] == "mean 2500, median 2500, max 3000"
+    assert work["time per iteration (ms)"] == "2.00" and work["kernels"] == "numba"
     cols = format_columns(parameter_sections(rec.run, series), n_columns=2)
     assert len(cols) == 2 and "SETUP" in cols[0] and "SOLVER WORK" in cols[1]
     n0, n1 = (len(c.splitlines()) for c in cols)
