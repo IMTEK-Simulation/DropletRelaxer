@@ -99,6 +99,23 @@ def test_the_parameter_panel_covers_the_window_independently_of_the_overlays():
     sc.plotter.close()
 
 
+def test_the_history_slider_snaps_to_the_computed_frames():
+    from DropletViewer.history import make_history_slider
+    from DropletViewer.scene import Scene
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    make_history_slider(sc, win.frames, win.series)
+    slider = next(w for w in sc.plotter.slider_widgets)
+    rep = slider.GetRepresentation()
+    xs = win.series.arrays()["iteration"].astype(float)
+    rep.SetValue(0.6 * xs[1] + 0.4 * xs[2])              # dragged to between two frames ...
+    slider.InvokeEvent("InteractionEvent")
+    assert rep.GetValue() == xs[1]                       # ... the knob rests on the nearer one
+    assert sc.frame is win.frames[1]
+    sc.plotter.close()
+
+
 def test_series_arrays():
     win = LiveWindow(ViewerConfig(off_screen=True))
     Driver(short_cfg(), sinks=[win]).run()

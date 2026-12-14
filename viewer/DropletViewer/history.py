@@ -72,8 +72,19 @@ def make_history_slider(scene, frames, series, save_dir=None):
     n = len(x_arr)
     state = {"idx": n - 1, "playing": False}
 
+    widgets = {}                  # the slider, once created (the callback runs during its creation)
+
     def callback(value):
         idx = int(np.argmin(np.abs(x_arr - value)))   # nearest recorded frame
+        # The knob snaps to that frame's x while it is dragged, so it only
+        # ever rests on computed points.
+        if "slider" in widgets:
+            rep = widgets["slider"].GetRepresentation()
+            if rep.GetValue() != float(x_arr[idx]):
+                rep.SetValue(float(x_arr[idx]))
+        if idx == state.get("shown"):
+            return                # same frame as before: nothing to redraw
+        state["shown"] = idx
         scene.show_frame(frames[idx])
         # The curves stay the full, finished run; only the markers move.
         scene.mark(s["x"][idx], s["energy"][idx], s["force"][idx])
@@ -99,7 +110,9 @@ def make_history_slider(scene, frames, series, save_dir=None):
         title=x_label,
         pointa=(0.22, 0.09), pointb=(0.78, 0.09),     # room for its title below, above the window edge
         style="modern",
+        interaction_event="always",                    # follow the drag frame by frame
     )
+    widgets["slider"] = slider
     rep = slider.GetRepresentation()
     fonts.style(rep.GetTitleProperty(), bold=True)
     fonts.style(rep.GetLabelProperty())

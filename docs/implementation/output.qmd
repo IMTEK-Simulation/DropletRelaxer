@@ -19,7 +19,7 @@ In the live window the mesh is redrawn for every recorded frame (every `output.e
 
 - *Right:* $F_x,F_y,F_z$ in the tripod colours (equilibrium values, no averaging).
 
-Window and charts are only updated when a step has converged; in between a progress bar (fraction of the path, elapsed time, ETA from the wall time per path length of the recent steps) is refreshed about once per second. After the run the history slider runs over the tip $x$-coordinate. Diamond markers show the current frame.
+Window and charts are only updated when a step has converged; in between a progress bar (fraction of the path, elapsed time, ETA from the wall time per path length of the recent steps) is refreshed about once per second. After the run the history slider runs over the tip $x$-coordinate; while it is dragged, its knob snaps to the nearest recorded frame, which is shown at once. Diamond markers show the current frame.
 
 **Overlays and parameters.** Two buttons in the lower right corner mirror
 Play/Save (or Stop) on the left, and follow the window edge when it is

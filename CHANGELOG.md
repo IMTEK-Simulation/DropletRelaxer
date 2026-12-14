@@ -166,6 +166,9 @@ bit-identically.
   the parameter panel). The history slider sits a little higher, its title
   at the size of the other titles; tick labels of the wave colour bar get
   enough decimals to differ.
+- Viewer: the history slider follows a drag frame by frame and its knob
+  snaps to the nearest computed point; the force legend reads F_x, F_y, F_z
+  with subscripts.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

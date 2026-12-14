@@ -86,9 +86,9 @@ def make_energy_chart(plotter, x_range, x_label=X_LABEL):
     dchart.x_label = x_label
     dchart.y_label = fonts.label("Capillary force", fonts.F_CAP, fonts.FORCE)
     dchart.x_range = x_range
-    dchart._line_x = dchart.line([x_range[0]], [0], color=_COL_X, width=2, label="Fx")
-    dchart._line_y = dchart.line([x_range[0]], [0], color=_COL_Y, width=2, label="Fy")
-    dline = dchart.line([x_range[0]], [0], color=_COL_Z, width=2, label="Fz")
+    dchart._line_x = dchart.line([x_range[0]], [0], color=_COL_X, width=2, label=fonts.sub("F", "x"))
+    dchart._line_y = dchart.line([x_range[0]], [0], color=_COL_Y, width=2, label=fonts.sub("F", "y"))
+    dline = dchart.line([x_range[0]], [0], color=_COL_Z, width=2, label=fonts.sub("F", "z"))
     dchart.legend_visible = True
     _leg = dchart.GetLegend()
     _leg.GetBrush().SetColor(255, 255, 255, 0)
