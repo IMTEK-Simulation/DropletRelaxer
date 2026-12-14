@@ -99,6 +99,32 @@ def make_energy_chart(plotter, x_range, x_label=X_LABEL):
     return chart, line, marker, dchart, dline, dmarker
 
 
+ENERGY_HALF_SPAN = 0.1      # eps: the energy axis spans at least W(start) -+ this
+
+
+def energy_range(energies):
+    """y range of the energy chart: at least the start value -+
+    ENERGY_HALF_SPAN (so that the tiny changes of a nearly flat path do not
+    fill the axis with ticks of the same rounded value), widened by 5 % to
+    every value outside."""
+    w0 = float(energies[0])
+    lo, hi = min(min(energies), w0 - ENERGY_HALF_SPAN), max(max(energies), w0 + ENERGY_HALF_SPAN)
+    if lo < w0 - ENERGY_HALF_SPAN or hi > w0 + ENERGY_HALF_SPAN:
+        pad = 0.05 * (hi - lo)
+        lo, hi = (lo - pad if lo < w0 - ENERGY_HALF_SPAN else lo), (hi + pad if hi > w0 + ENERGY_HALF_SPAN else hi)
+    return [lo, hi]
+
+
+def energy_ticks(lo, hi, max_ticks=6):
+    """Tick values of the energy axis: multiples of a step of at least 0.1
+    (1, 2 or 5 times a power of ten), labelled with one decimal."""
+    step = 0.1
+    while (hi - lo) / step > max_ticks:
+        step *= {1: 2.0, 2: 2.5, 5: 2.0}[int(round(step / 10.0 ** np.floor(np.log10(step) + 1e-9)))]
+    k0, k1 = int(np.ceil(lo / step - 1e-9)), int(np.floor(hi / step + 1e-9))
+    return [round(k * step, 10) for k in range(k0, k1 + 1)]
+
+
 def update_energy_chart(chart, line, xs, energies, marker=None, dchart=None, dline=None,
                          dmarker=None, forces=None):
     """Push the accumulated frames onto the two charts: `xs` (tip x-coordinate
@@ -109,9 +135,10 @@ def update_energy_chart(chart, line, xs, energies, marker=None, dchart=None, dli
     marker. In quasi-static mode every frame is an equilibrium, so the
     values are plotted as they are (no averaging)."""
     line.update(xs, energies)
-    y_min, y_max = min(energies), max(energies)
-    pad = 0.05 * (y_max - y_min if y_max > y_min else max(abs(y_max), 1e-6))
-    chart.y_range = [y_min - pad, y_max + pad]
+    chart.y_range = energy_range(energies)
+    ticks = energy_ticks(*chart.y_range)
+    chart.y_axis.tick_locations = ticks
+    chart.y_axis.tick_labels = [f"{t:.1f}" for t in ticks]
     if marker is not None:
         marker.update([xs[-1]], [energies[-1]])
 

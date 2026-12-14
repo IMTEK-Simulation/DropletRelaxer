@@ -298,3 +298,14 @@ def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
     assert f"{u.THETA}_c" in "".join(cols) and "$" not in "".join(cols)     # plain text without MathText
     n0, n1 = (len(c.splitlines()) for c in cols)
     assert abs(n0 - n1) < 12                                 # roughly balanced
+
+
+def test_the_energy_axis_spans_at_least_the_start_value_plus_minus_a_tenth():
+    from DropletViewer.charts import energy_range
+    assert energy_range([2765.2849, 2765.2835, 2765.2852]) == [2765.2849 - 0.1, 2765.2849 + 0.1]
+    lo, hi = energy_range([100.0, 99.0, 100.05])
+    assert lo == pytest.approx(99.0 - 0.055) and hi == pytest.approx(100.1)   # widened only below
+    from DropletViewer.charts import energy_ticks
+    assert energy_ticks(2765.1849, 2765.3849) == [2765.2, 2765.3]
+    assert energy_ticks(0.0, 3.0) == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]
+    assert energy_ticks(90.0, 400.0) == [100.0, 200.0, 300.0, 400.0]

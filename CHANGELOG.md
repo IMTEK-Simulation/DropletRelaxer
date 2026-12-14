@@ -169,6 +169,9 @@ bit-identically.
 - Viewer: the history slider follows a drag frame by frame and its knob
   snaps to the nearest computed point; the force legend reads F_x, F_y, F_z
   with subscripts.
+- Viewer: the energy axis spans at least W(start) -+ 0.1 eps, with ticks at
+  multiples of 0.1 (or 0.2, 0.5, 1, ...) labelled with one decimal, so a
+  nearly flat path no longer shows ticks of the same rounded value.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

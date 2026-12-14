@@ -15,7 +15,7 @@ In the live window the mesh is redrawn for every recorded frame (every `output.e
 
 **Charts and progress.** Two charts, axis colours matching the axis tripod ($x$ tomato, $y$ green, $z$ blue), both over the tip $x$-coordinate (sphere centre $x$) with fixed limits from the planned path, one point per converged step:
 
-- *Left:* total surface free energy @eq-total-energy (plus the defect, roughness and sphere patch terms).
+- *Left:* total surface free energy @eq-total-energy (plus the defect, roughness and sphere patch terms); the axis spans at least the start value $\pm0.1\,\varepsilon$, ticks at multiples of $0.1$ (or $0.2, 0.5, 1, \dots$) with one decimal.
 
 - *Right:* $F_x,F_y,F_z$ in the tripod colours (equilibrium values, no averaging).
 
