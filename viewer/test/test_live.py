@@ -63,6 +63,33 @@ def test_the_overlays_can_be_hidden_for_a_clean_snapshot():
     sc.plotter.close()
 
 
+def test_the_parameter_panel_covers_the_window_independently_of_the_overlays():
+    win = LiveWindow(ViewerConfig(off_screen=True))
+    Driver(short_cfg(), sinks=[win]).run()
+    from DropletViewer.scene import Scene
+    sc = Scene(win.run, ViewerConfig(off_screen=True))
+    sc.show_frame(win.frames[-1])
+    sc.panel_info = lambda: (win.series, {"iteration": 430})
+    bars = list(sc.plotter.scalar_bars.values())
+    sc.set_panel_visible(True)
+    assert sc.panel.background.GetVisibility() and sc.panel.columns
+    assert "SOLVER WORK" in "".join(t.GetInput() for t in sc.panel.columns)
+    assert not sc.chart.visible and not any(b.GetVisibility() for b in bars)
+    assert sc.overlays_on                                  # the overlay setting itself is untouched
+    sc.set_overlays_visible(False)                         # switched while the panel is open ...
+    sc.set_panel_visible(False)
+    assert not sc.panel.background.GetVisibility()
+    assert all(b.GetVisibility() for b in bars)            # the colour bars come back,
+    assert not sc.chart.visible                            # ... the overlays stay off
+    sc.set_overlays_visible(True)
+    assert sc.chart.visible
+    sc.add_right_buttons()                                 # mirrored to Play/Save, 10 and 100 px from the right
+    w = sc.plotter.window_size[0]
+    xs = sorted(label.GetPosition()[0] for _, label in sc.buttons.values())   # labels end 6 px left of them
+    assert xs == [w - 134.0, w - 44.0]
+    sc.plotter.close()
+
+
 def test_series_arrays():
     win = LiveWindow(ViewerConfig(off_screen=True))
     Driver(short_cfg(), sinks=[win]).run()

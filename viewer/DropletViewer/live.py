@@ -59,6 +59,8 @@ class LiveWindow(NullSink):
             color_on="#d62728", color_off="lightgray")
         self._stop_text = plotter.add_text("Stop", position=(44, 14), font_size=10, color="black")
         scene.add_overlay(self.bar.bg[0], self.bar.fg[0], self.bar.txt, self._stop_button, self._stop_text)
+        self.last_iteration = 0
+        scene.panel_info = self._panel_info
         if not scene.off_screen:
             plotter.iren.add_observer("ExitEvent", self._window_closed)
 
@@ -82,6 +84,7 @@ class LiveWindow(NullSink):
         self.scene.update()
 
     def tick(self, i, progress, eta):
+        self.last_iteration = i
         if self.closed or self.scene.off_screen:
             return
         now = time.perf_counter()
@@ -107,7 +110,7 @@ class LiveWindow(NullSink):
         plotter.clear_button_widgets()
         plotter.remove_actor(self._stop_text, render=False)
         if not self.scene.off_screen:
-            self.scene.add_overlay_toggle()      # clear_button_widgets removed it too
+            self.scene.add_right_buttons()       # clear_button_widgets removed them too
         if self.scene.off_screen:
             # No display attached (automated test/server run) -- nothing to
             # keep open, so close and release resources right away.
@@ -130,6 +133,15 @@ class LiveWindow(NullSink):
             from .interaction import enable_right_button_pan
             enable_right_button_pan(plotter)
         plotter.show()
+
+    def _panel_info(self):
+        """(series, work) for the parameter panel: the frames so far and the
+        time and iterations of this process."""
+        from DropletRelaxer import _fast
+        it = self.last_iteration - getattr(self.run, "start_iteration", 0)
+        work = {"iteration": it, "elapsed": time.perf_counter() - self.t0,
+                "kernels": "NumPy/SciPy" if _fast.use_native_kernels() else "numba"}
+        return self.series, work
 
     # -- window state -------------------------------------------------------
 

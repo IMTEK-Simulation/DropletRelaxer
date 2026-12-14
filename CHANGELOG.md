@@ -147,6 +147,11 @@ bit-identically.
 - Viewer: an "Overlays" button in the lower right corner hides the charts,
   readouts, progress bar, slider and the other buttons (and shows them
   again), leaving the geometry and the colour bars for clean snapshots.
+- Viewer: a "Parameters" button next to it lays an overview of the run over
+  the whole window (setup, mesh, cylinder/sphere, quasi-static tolerances,
+  solver, substrate pattern, other non-default settings, solver work). The
+  two right-hand buttons mirror Play/Save and follow a resized window; the
+  curvature colour bar moved up to y = 0.17 .. 0.57, like the left one.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

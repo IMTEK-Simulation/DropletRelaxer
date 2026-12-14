@@ -249,3 +249,43 @@ def test_the_substrate_overlays_stay_below_a_fine_contact_line():
     assert overlay_z_unit(fine, 150.0) == pytest.approx(0.02 * 0.29)
     coarse = SimpleNamespace(verts=fine.verts * 100.0, boundary_idx=ring)
     assert overlay_z_unit(coarse, 150.0) == pytest.approx(0.15)                 # unchanged for coarse meshes
+
+
+# -- parameter overview ------------------------------------------------------------------
+
+def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
+    from DropletRelaxer.config import DefectConfig
+    from DropletRelaxer.driver import Driver
+    from DropletViewer.params import format_columns, parameter_sections
+    from test_driver import Recorder
+    from test_strip import driver_cfg
+
+    cfg = driver_cfg(angle=90.0)
+    cfg.obstacle.enabled = True
+    cfg.obstacle.radius = 30.0
+    cfg.obstacle.center_start, cfg.obstacle.center_end = (0.0, 0.0, 70.0), (2.0, 0.0, 70.0)
+    cfg.quasi.step = 0.5
+    cfg.quasi.tol_balance = 1e-5
+    cfg.defects = [DefectConfig(shape="wave", angle_deg=90.0, wavelength=5.0, contact_angle_deg=87.0)]
+    cfg.output.every = 77                                  # not shown elsewhere: an extra
+    rec = Recorder(stop_at=1)
+    Driver(cfg, sinks=[rec]).run()
+    series = Series(x=[0.0, 0.5, 1.0], iteration=[100, 2100, 5100], step_iters=[100, 2000, 3000],
+                    converged=[True, True, False], energy=[1.0] * 3, volume=[1.0] * 3,
+                    force=[np.zeros(3)] * 3, sphere_center=[np.zeros(3)] * 3)
+    sec = dict(parameter_sections(rec.run, series, {"evaluations": 5100, "iteration": 5100, "elapsed": 10.2,
+                                                     "kernels": "numba"}))
+    assert dict(sec["Setup"])["geometry"].startswith("periodic strip")
+    assert dict(sec["Cylinder"])["radius"] == "30"
+    q = dict(sec["Quasi-static stepping"])
+    assert q["step"] == "0.5 (4 steps)" and q["force balance"].startswith("1e-05")
+    assert dict(sec["Substrate"])["[0] wave"] == "lambda 5, 90 deg, delta +0.05234"
+    assert dict(sec["Other non-default settings"])["output.every"] == "77"
+    work = dict(sec["Solver work"])
+    assert work["frames"] == "3 (1 not converged)" and work["first relaxation"] == "100 iterations"
+    assert work["per step"] == "mean 2500, median 2500, max 3000"
+    assert work["time"] == "10 s, 2.00 ms per iteration" and work["kernels"] == "numba"
+    cols = format_columns(parameter_sections(rec.run, series), n_columns=2)
+    assert len(cols) == 2 and "SETUP" in cols[0] and "SOLVER WORK" in cols[1]
+    n0, n1 = (len(c.splitlines()) for c in cols)
+    assert abs(n0 - n1) < 12                                 # roughly balanced

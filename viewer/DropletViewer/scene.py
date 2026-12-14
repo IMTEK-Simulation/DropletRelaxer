@@ -52,9 +52,9 @@ def _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg):
             # capping its own height well below both.
             "vertical": True,
             "position_x": 0.88,
-            "position_y": 0.05,
-            "width": 0.08,
-            "height": 0.50,
+            "position_y": 0.17,       # like the left colour bar: clear of the buttons below,
+            "width": 0.08,            # below the charts (y >= 0.65) above
+            "height": 0.40,
         },
     )
     return mesh, actor
@@ -714,6 +714,74 @@ def update_obstacle_mesh(sphere_mesh, center, base_points):
     sphere_mesh.points = base_points + np.asarray(center)
 
 
+class ParameterPanel:
+    """The parameter overview: a white plane over the whole window (opacity
+    0.8, the scene shows through) with the parameter text in columns
+    (params.format_columns), in a fixed-width font sized to the window."""
+
+    def __init__(self, plotter, opacity=0.8):
+        self.plotter = plotter
+        pts = vtk.vtkPoints()
+        for p in ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)):
+            pts.InsertNextPoint(p[0], p[1], 0.0)
+        quad = vtk.vtkCellArray()
+        quad.InsertNextCell(4)
+        for k in range(4):
+            quad.InsertCellPoint(k)
+        poly = vtk.vtkPolyData()
+        poly.SetPoints(pts)
+        poly.SetPolys(quad)
+        coord = vtk.vtkCoordinate()
+        coord.SetCoordinateSystemToNormalizedViewport()
+        mapper = vtk.vtkPolyDataMapper2D()
+        mapper.SetInputData(poly)
+        mapper.SetTransformCoordinate(coord)
+        self.background = vtk.vtkActor2D()
+        self.background.SetMapper(mapper)
+        self.background.GetProperty().SetColor(1.0, 1.0, 1.0)
+        self.background.GetProperty().SetOpacity(opacity)
+        self.title = self._text(0.03, 0.97, 16)
+        self.title.SetInput("Parameters")
+        self.title.GetTextProperty().BoldOn()
+        self.columns = []
+        plotter.add_actor(self.background, reset_camera=False, render=False)
+        plotter.add_actor(self.title, reset_camera=False, render=False)
+        self.set_visible(False)
+
+    def _text(self, x, y, size):
+        t = vtk.vtkTextActor()
+        t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+        t.SetPosition(x, y)
+        tp = t.GetTextProperty()
+        tp.SetFontFamilyToCourier()
+        tp.SetFontSize(size)
+        tp.SetColor(0.0, 0.0, 0.0)
+        tp.SetVerticalJustificationToTop()
+        return t
+
+    def set_text(self, columns, window_size=(800, 800)):
+        """One text column per string of `columns`, side by side."""
+        for t in self.columns:
+            self.plotter.remove_actor(t, render=False)
+        w, h = window_size
+        n = max(len(columns), 1)
+        longest = max((len(line) for c in columns for line in c.splitlines()), default=1)
+        lines = max((len(c.splitlines()) for c in columns), default=1)
+        # Courier: a character is ~0.6 font sizes wide, a line ~1.2 high
+        size = int(min(0.94 * w / n / (0.6 * longest), 0.86 * h / (1.2 * lines), 16))
+        self.columns = []
+        for k, text in enumerate(columns):
+            t = self._text(0.03 + k * 0.94 / n, 0.91, max(size, 6))
+            t.SetInput(text)
+            self.plotter.add_actor(t, reset_camera=False, render=False)
+            self.columns.append(t)
+        self.set_visible(self.background.GetVisibility())
+
+    def set_visible(self, on):
+        for a in [self.background, self.title] + self.columns:
+            a.SetVisibility(int(on))
+
+
 def _set_visible(items, on):
     """Shows/hides charts (pv.Chart2D), widgets (SetEnabled) and 2D actors."""
     for o in items:
@@ -788,39 +856,89 @@ class Scene:
         # overlay toggle hides them all for a clean snapshot of the configuration.
         self.overlays = []
         self.overlays_on = True
-        self.overlay_button = None
+        # The parameter overview covers the whole window (independent of the
+        # overlay toggle); `panel_info` () -> (series, work) is set by the owner
+        # of the scene (live window, replay) for the solver-work section.
+        self.panel = ParameterPanel(plotter)
+        self.panel_on = False
         self.add_overlay(self.chart, self.dchart, volume_text, plotter._com_text, plotter._com_dev_text)
+        self.panel_info = None
+        self.buttons = {}             # right-hand buttons: name -> (widget, label)
 
     # -- overlays ----------------------------------------------------------------
 
     def add_overlay(self, *items):
         """Registers chart(s), 2D actors or widgets as overlays; hidden at once
-        while the overlays are switched off."""
+        while the overlays are switched off or the parameter panel is open."""
         self.overlays.extend(items)
-        if not self.overlays_on:
+        if not self._overlays_shown():
             _set_visible(items, False)
 
-    def set_overlays_visible(self, on):
-        """Shows or hides every overlay (the toggle button itself stays)."""
-        self.overlays_on = bool(on)
-        _set_visible(self.overlays, self.overlays_on)
-        if self.overlay_button is not None:
-            self.overlay_button.GetRepresentation().SetState(int(self.overlays_on))
+    def _overlays_shown(self):
+        return self.overlays_on and not self.panel_on
 
-    def add_overlay_toggle(self):
-        """The button in the bottom right corner (below the curvature colour
-        bar) that switches the overlays on and off. Call again after
+    def _apply_visibility(self):
+        _set_visible(self.overlays, self._overlays_shown())
+        for bar in self.plotter.scalar_bars.values():          # the colour bars stay, except under the panel
+            bar.SetVisibility(int(not self.panel_on))
+        self.panel.set_visible(self.panel_on)
+        for name, state in (("overlays", self.overlays_on), ("parameters", self.panel_on)):
+            if name in self.buttons:
+                self.buttons[name][0].GetRepresentation().SetState(int(state))
+        if "overlays" in self.buttons:
+            self.buttons["overlays"][0].SetEnabled(int(not self.panel_on))
+
+    def set_overlays_visible(self, on):
+        """Shows or hides every overlay (charts, readouts, progress bar, slider,
+        the left buttons); the geometry and the colour bars stay."""
+        self.overlays_on = bool(on)
+        self._apply_visibility()
+
+    def set_panel_visible(self, on):
+        """Opens or closes the parameter overview over the whole window (built
+        anew from the run and, via `panel_info`, the frames so far)."""
+        self.panel_on = bool(on)
+        if self.panel_on:
+            from .params import format_columns, parameter_sections
+            series, work = self.panel_info() if self.panel_info is not None else (None, None)
+            self.panel.set_text(format_columns(parameter_sections(self.run, series, work)),
+                                self.plotter.window_size)
+        self._apply_visibility()
+
+    # Right-hand buttons, mirroring Play/Save (or Stop) on the left: the
+    # outer one at 10 px from the right edge, the inner one 90 px further in,
+    # labels right-aligned to the left of each button.
+    _RIGHT = (("overlays", 10.0, "Overlays", "#ff7f0e"), ("parameters", 100.0, "Parameters", "#9467bd"))
+    _SIZE = 28
+
+    def add_right_buttons(self):
+        """The overlay toggle and the parameter-panel button in the bottom
+        right corner (only with a window). Call again after
         plotter.clear_button_widgets()."""
+        callbacks = {"overlays": self.set_overlays_visible, "parameters": self.set_panel_visible}
+        states = {"overlays": self.overlays_on, "parameters": self.panel_on}
+        for name, _, text, color in self._RIGHT:
+            if name in self.buttons:
+                self.plotter.remove_actor(self.buttons[name][1], render=False)
+            widget = self.plotter.add_checkbox_button_widget(
+                callbacks[name], value=states[name], position=(0.0, 10.0), size=self._SIZE,
+                color_on=color, color_off="lightgray")
+            label = self.plotter.add_text(text, position=(0, 14), font_size=10, color="black")
+            label.GetTextProperty().SetJustificationToRight()
+            self.buttons[name] = (widget, label)
+            self.add_overlay(label)
+        self.place_right_buttons()
+        self._apply_visibility()
+
+    def place_right_buttons(self):
+        """(Re)positions the right-hand buttons for the current window width."""
         w = self.plotter.window_size[0]
-        if getattr(self, "_overlay_label", None) is not None:
-            self.plotter.remove_actor(self._overlay_label, render=False)
-        self.overlay_button = self.plotter.add_checkbox_button_widget(
-            self.set_overlays_visible, value=self.overlays_on, position=(w - 38.0, 10.0), size=28,
-            color_on="#ff7f0e", color_off="lightgray")
-        self._overlay_label = self.plotter.add_text("Overlays", position=(w - 110, 14), font_size=10,
-                                                    color="black")
-        self.add_overlay(self._overlay_label)
-        return self.overlay_button
+        for name, offset, _, _ in self._RIGHT:
+            if name in self.buttons:
+                widget, label = self.buttons[name]
+                x = w - offset - self._SIZE
+                widget.GetRepresentation().PlaceWidget([x, x + self._SIZE, 10.0, 10.0 + self._SIZE, 0.0, 0.0])
+                label.SetPosition(x - 6, 14)
 
     def _add_images(self):
         """Periodic strip: translucent copies of the cell (and of its display
@@ -892,7 +1010,8 @@ class Scene:
         if self.off_screen:
             return
         self.plotter.show(title=title, interactive_update=True, auto_close=False)
-        self.add_overlay_toggle()
+        self.add_right_buttons()
+        self.plotter.render_window.AddObserver("WindowResizeEvent", lambda *_: self.place_right_buttons())
         if self.vcfg.pan_with_right_button:
             enable_right_button_pan(self.plotter)
 
