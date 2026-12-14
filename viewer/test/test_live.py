@@ -71,21 +71,28 @@ def test_the_parameter_panel_covers_the_window_independently_of_the_overlays():
     sc.show_frame(win.frames[-1])
     sc.panel_info = lambda: (win.series, {"iteration": 430})
     bars = list(sc.plotter.scalar_bars.values()) + sc.plotter._bar_captions
-    assert "Mean curvature" in sc.plotter._bar_captions[0].GetInput()
+    texts = [t.GetInput() for t in sc.plotter._bar_captions]
+    assert texts[0] == "Convergence" and texts[1].startswith("Mean curvature")   # above and below the bar
     sc.set_panel_visible(True)
     assert sc.panel.background.GetVisibility() and sc.panel.columns
     text = "".join(t.GetInput() for t in sc.panel.columns)
+    sc.add_right_buttons()
+    sc.set_overlays_visible(False)                         # the grey Overlays button does nothing now
+    assert sc.overlays_on and sc.buttons["overlays"][0].usable is False
     assert "SOLVER WORK" in text and "RUNNING DATA" in text and "centre of mass COM" in text
     assert not sc.chart.visible and not any(b.GetVisibility() for b in bars)
     assert sc.overlays_on                                  # the overlay setting itself is untouched
-    sc.set_overlays_visible(False)                         # switched while the panel is open ...
     sc.set_panel_visible(False)
     assert not sc.panel.background.GetVisibility()
-    assert all(b.GetVisibility() for b in bars)            # the colour bars come back,
-    assert not sc.chart.visible                            # ... the overlays stay off
+    assert all(b.GetVisibility() for b in bars) and sc.chart.visible     # all back as before
+    sc.set_overlays_visible(False)
+    sc.set_panel_visible(True)
+    sc.set_panel_visible(False)
+    assert not sc.chart.visible                            # the overlay setting outlasts the panel
     sc.set_overlays_visible(True)
     assert sc.chart.visible
-    sc.add_right_buttons()                                 # mirrored to Play/Save, 10 and 100 px from the right
+    assert sc.buttons["overlays"][0].usable                # in colour again
+    sc.add_right_buttons()                                 # mirrored to Play/Save, 10 and 130 px from the right
     w = sc.plotter.window_size[0]
     xs = sorted(label.GetPosition()[0] for _, label in sc.buttons.values())   # labels end 6 px left of the buttons
     assert xs == [w - 164.0, w - 44.0]

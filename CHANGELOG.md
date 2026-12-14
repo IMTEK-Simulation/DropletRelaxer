@@ -157,8 +157,15 @@ bit-identically.
 - Viewer: labels in Lennard-Jones units, "description symbol (unit)": W (eps),
   F_cap (eps/sigma), x_tip (sigma) in the charts; the two colour bars have the
   same size and height, a heading above (Convergence; Roughness or
-  Wettability) and the quantity below (|H| (1/sigma); theta (deg)). One text
-  style everywhere (DejaVu Sans from matplotlib, for the Greek letters).
+  Wettability) and the quantity below (|H| (1/sigma); theta (deg)), both
+  centred on the bar. One text style everywhere (DejaVu Sans from
+  matplotlib, for the Greek letters), subscripts as MathText. The cell
+  width of the strip is L_y in the panel (W is the energy).
+- Viewer: every button in its own colour, shown only while it can be used
+  (filled when on, pale when off, grey when inactive, e.g. Overlays under
+  the parameter panel). The history slider sits a little higher, its title
+  at the size of the other titles; tick labels of the wave colour bar get
+  enough decimals to differ.
 - Quasi-static stepping: `quasi.tol_balance` (default 0 = off) also requires
   the net force on the liquid along the substrate (x, y sums of the projected
   energy gradient over all vertices) to be small before a step counts as converged. The old tests

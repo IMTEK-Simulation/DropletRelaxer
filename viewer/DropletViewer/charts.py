@@ -6,7 +6,7 @@ import pyvista as pv
 
 from . import fonts
 
-X_LABEL = fonts.label("Tip x-coordinate", "x_tip", fonts.LENGTH)
+X_LABEL = fonts.label("Tip x-coordinate", fonts.X_TIP, fonts.LENGTH)
 ITERATION_LABEL = fonts.label("Iteration", "n", fonts.NONE)
 
 
@@ -84,7 +84,7 @@ def make_energy_chart(plotter, x_range, x_label=X_LABEL):
     dchart.background_color = (1.0, 1.0, 1.0, 0.55)
     dchart.border_color = (0.3, 0.3, 0.3)
     dchart.x_label = x_label
-    dchart.y_label = fonts.label("Capillary force", "F_cap", fonts.FORCE)
+    dchart.y_label = fonts.label("Capillary force", fonts.F_CAP, fonts.FORCE)
     dchart.x_range = x_range
     dchart._line_x = dchart.line([x_range[0]], [0], color=_COL_X, width=2, label="Fx")
     dchart._line_y = dchart.line([x_range[0]], [0], color=_COL_Y, width=2, label="Fy")

@@ -14,12 +14,12 @@ import vtk
 from DropletRelaxer.energy import mean_curvature
 
 from .charts import chart_axis, make_energy_chart, update_energy_chart
-from . import fonts
+from . import buttons, fonts
 from .config import scaled
 from .interaction import enable_right_button_pan
 
-_SCALAR_BAR_TITLE = "Convergence"
-_CURVATURE_CAPTION = f"Mean curvature\n|H| ({fonts.CURVATURE})"
+_SCALAR_BAR_TITLE = "Convergence"            # the key of the curvature bar in plotter.scalar_bars
+_CURVATURE_CAPTION = f"Mean curvature\n{fonts.ABS_H} ({fonts.CURVATURE})"
 
 # Both colour bars (curvature on the right, contact angle of the substrate
 # pattern on the left) have the same size and height: between the buttons
@@ -30,27 +30,32 @@ LEFT_BAR = dict(_BAR, position_x=0.015)
 RIGHT_BAR = dict(_BAR, position_x=1.0 - 0.015 - 0.06)
 
 
-def add_bar_caption(plotter, text, side):
-    """The quantity of a colour bar ('description symbol (unit)') below it,
-    flush with the window edge of its `side` ("left"/"right"); the bar's
-    own title above it names the topic. The captions are kept in
-    plotter._bar_captions (shown and hidden with the colour bars)."""
-    t = vtk.vtkTextActor()
-    t.SetInput(text)
-    t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-    left = side == "left"
-    t.SetPosition(0.015 if left else 0.985, _BAR["position_y"] - 0.01)
-    tp = fonts.style(t.GetTextProperty())
-    tp.SetVerticalJustificationToTop()
-    if left:
-        tp.SetJustificationToLeft()
-    else:
-        tp.SetJustificationToRight()
-    plotter.add_actor(t, reset_camera=False, render=False)
+def add_bar_texts(plotter, key, heading, caption, bar_args):
+    """Heading (bold, above) and quantity (below, 'description symbol
+    (unit)') of the colour bar `key` (its title in plotter.scalar_bars),
+    both centred on the bar's box; the bar's own title is cleared. The texts
+    are kept in plotter._bar_captions (shown and hidden with the bars)."""
+    plotter.scalar_bars[key].SetTitle("")
+    x = bar_args["position_x"] + 0.5 * bar_args["width"]
+    y0, y1 = bar_args["position_y"], bar_args["position_y"] + bar_args["height"]
+    out = []
+    for text, y, bold, top in ((heading, y1 + 0.025, True, False), (caption, y0 - 0.012, False, True)):
+        t = vtk.vtkTextActor()
+        t.SetInput(text)
+        t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
+        t.SetPosition(x, y)
+        tp = fonts.style(t.GetTextProperty(), bold=bold)
+        tp.SetJustificationToCentered()
+        if top:
+            tp.SetVerticalJustificationToTop()
+        else:
+            tp.SetVerticalJustificationToBottom()
+        plotter.add_actor(t, reset_camera=False, render=False)
+        out.append(t)
     if not hasattr(plotter, "_bar_captions"):
         plotter._bar_captions = []
-    plotter._bar_captions.append(t)
-    return t
+    plotter._bar_captions.extend(out)
+    return out
 
 
 def tris_to_pyvista_faces(tris):
@@ -81,8 +86,9 @@ def _add_droplet_mesh(plotter, verts, tris, boundary_idx, vis_cfg):
             **RIGHT_BAR,
         },
     )
-    if not getattr(plotter, "_curvature_caption", None):
-        plotter._curvature_caption = add_bar_caption(plotter, _CURVATURE_CAPTION, "right")
+    if _SCALAR_BAR_TITLE in plotter.scalar_bars and not getattr(plotter, "_curvature_texts", None):
+        plotter._curvature_texts = add_bar_texts(plotter, _SCALAR_BAR_TITLE, "Convergence", _CURVATURE_CAPTION,
+                                                 RIGHT_BAR)
     return mesh, actor
 
 
@@ -406,16 +412,17 @@ def make_wave_surface(plotter, defects, wall_angle_deg, extent, size, opacity=0.
     theta = np.degrees(np.arccos(np.clip(kap, -1.0, 1.0)))
     plane.point_data["theta_wave"] = theta
     dev = max(float(np.abs(theta - wall_angle_deg).max()), 1e-6)
+    decimals = min(3, max(0, int(math.ceil(-math.log10(dev))) + 1))      # distinct tick labels
     plotter.add_mesh(
         plane, scalars="theta_wave", cmap=cmap, clim=[wall_angle_deg - dev, wall_angle_deg + dev],
         opacity=opacity, lighting=False, show_edges=False,
         scalar_bar_args={
             "title": "Wettability",
-            "fmt": "%.0f",
+            "fmt": f"%.{decimals}f",
             **LEFT_BAR,
         },
     )
-    add_bar_caption(plotter, f"Contact angle\n{fonts.THETA}_Y ({fonts.ANGLE})", "left")
+    add_bar_texts(plotter, "Wettability", "Wettability", f"Contact angle\n{fonts.THETA} ({fonts.ANGLE})", LEFT_BAR)
     return plane
 
 
@@ -458,7 +465,7 @@ def make_roughness_surface(plotter, field, extent, size, opacity=0.75, cmap="coo
             **LEFT_BAR,
         },
     )
-    add_bar_caption(plotter, f"Contact angle\n{fonts.THETA}_eff ({fonts.ANGLE})", "left")
+    add_bar_texts(plotter, "Roughness", "Roughness", f"Contact angle\n{fonts.THETA} ({fonts.ANGLE})", LEFT_BAR)
     return plane
 
 
@@ -685,8 +692,10 @@ def update_obstacle_mesh(sphere_mesh, center, base_points):
 
 class ParameterPanel:
     """The parameter overview: a white plane over the whole window (opacity
-    0.8, the scene shows through) with the parameter text in columns
-    (params.format_columns), in a fixed-width font sized to the window."""
+    0.8, the scene shows through) with the sections of params.layout_columns
+    side by side. One text actor per label and per value, so that labels with
+    subscripts (MathText) and the value column stay aligned; the font size
+    follows the window."""
 
     def __init__(self, plotter, opacity=0.8):
         self.plotter = plotter
@@ -709,45 +718,59 @@ class ParameterPanel:
         self.background.SetMapper(mapper)
         self.background.GetProperty().SetColor(1.0, 1.0, 1.0)
         self.background.GetProperty().SetOpacity(opacity)
-        self.title = self._text(0.03, 0.97, 16, bold=True)
+        self.title = self._text(16, bold=True)
+        self.title.SetPosition(0.03, 0.97)
         self.title.SetInput("Parameters")
-        self.columns = []
+        self.texts = []               # pool of text actors for labels and values
         plotter.add_actor(self.background, reset_camera=False, render=False)
         plotter.add_actor(self.title, reset_camera=False, render=False)
         self.set_visible(False)
 
-    def _text(self, x, y, size, bold=False):
+    def _text(self, size, bold=False):
         t = vtk.vtkTextActor()
         t.GetPositionCoordinate().SetCoordinateSystemToNormalizedViewport()
-        t.SetPosition(x, y)
-        tp = fonts.style(t.GetTextProperty(), size=size, bold=bold, mono=not bold)
-        tp.SetVerticalJustificationToTop()
+        fonts.style(t.GetTextProperty(), size=size, bold=bold).SetVerticalJustificationToTop()
         return t
 
+    @property
+    def columns(self):
+        """The text actors in use (labels and values)."""
+        return [t for t in self.texts if t.GetInput()]
+
     def set_text(self, columns, window_size=(800, 800)):
-        """One text column per string of `columns`, side by side (the text
-        actors are kept while the number of columns stays)."""
-        if len(columns) != len(self.columns):
-            for t in self.columns:
-                self.plotter.remove_actor(t, render=False)
-            n = max(len(columns), 1)
-            self.columns = [self._text(0.03 + k * 0.94 / n, 0.91, 12) for k in range(len(columns))]
-            for t in self.columns:
-                self.plotter.add_actor(t, reset_camera=False, render=False)
+        """Lays out `columns` (params.layout_columns) over the window."""
         w, h = window_size
         n = max(len(columns), 1)
-        longest = max((len(line) for c in columns for line in c.splitlines()), default=1)
-        lines = max((len(c.splitlines()) for c in columns), default=1)
-        # monospace: a character is ~0.6 font sizes wide, a line ~1.2 high
-        size = int(min(0.94 * w / n / (0.6 * longest), 0.86 * h / (1.2 * lines), 16))
-        for t, text in zip(self.columns, columns):
+        rows = max((len(c) for c in columns), default=1)
+        lab = max((len(fonts.plain(r[1])) for c in columns for r in c if r[0] == "row"), default=1) + 2
+        val = max((len(fonts.plain(r[2])) for c in columns for r in c), default=1)
+        # sans serif: a character is ~0.55 font sizes wide on average, a line ~1.45 high (subscripts)
+        size = max(6, int(min(0.94 * w / n / (0.55 * (lab + val)), 0.88 * h / (1.45 * rows), 15)))
+        line, lab_w = 1.45 * size / h, 0.55 * size * lab / w
+        items = []
+        for k, col in enumerate(columns):
+            x0 = 0.03 + k * 0.94 / n
+            for j, (kind, label, value) in enumerate(col):
+                y = 0.92 - j * line
+                if kind == "title":
+                    items.append((label, x0, y, True))
+                elif kind == "row":
+                    items += [(label, x0 + 0.01, y, False), (value, x0 + 0.01 + lab_w, y, False)]
+        while len(self.texts) < len(items):
+            t = self._text(size)
+            self.plotter.add_actor(t, reset_camera=False, render=False)
+            self.texts.append(t)
+        for t, (text, x, y, bold) in zip(self.texts, items):
             t.SetInput(text)
-            t.GetTextProperty().SetFontSize(max(size, 6))
+            t.SetPosition(x, y)
+            fonts.style(t.GetTextProperty(), size=size, bold=bold)
+        for t in self.texts[len(items):]:
+            t.SetInput("")
         self.set_visible(self.background.GetVisibility())
 
     def set_visible(self, on):
-        for a in [self.background, self.title] + self.columns:
-            a.SetVisibility(int(on))
+        for a in [self.background, self.title] + self.texts:
+            a.SetVisibility(int(on) if a is self.background or a is self.title or a.GetInput() else 0)
 
 
 def _set_visible(items, on):
@@ -757,6 +780,7 @@ def _set_visible(items, on):
             o.visible = on
         elif hasattr(o, "SetEnabled"):
             o.SetEnabled(int(on))
+            o.GetRepresentation().SetVisibility(int(on))       # a disabled button may still be drawn
         else:
             o.SetVisibility(int(on))
 
@@ -855,12 +879,18 @@ class Scene:
         for name, state in (("overlays", self.overlays_on), ("parameters", self.panel_on)):
             if name in self.buttons:
                 self.buttons[name][0].GetRepresentation().SetState(int(state))
-        if "overlays" in self.buttons:
-            self.buttons["overlays"][0].SetEnabled(int(not self.panel_on))
+        if "overlays" in self.buttons:                         # usable (in colour) only without the panel
+            buttons.paint(self.buttons["overlays"][0], buttons.OVERLAYS, usable=not self.panel_on)
+        if "parameters" in self.buttons and self.panel_on:     # its label says how to get back
+            self.buttons["parameters"][1].SetVisibility(1)
 
     def set_overlays_visible(self, on):
-        """Shows or hides every overlay (charts, readouts, progress bar, slider,
-        the left buttons); the geometry and the colour bars stay."""
+        """Shows or hides every overlay (charts, progress bar, slider, the
+        left buttons); the geometry and the colour bars stay. Ignored while
+        the parameter panel is open (the button is grey then)."""
+        if self.panel_on:
+            self._apply_visibility()                           # undo the click on the grey button
+            return
         self.overlays_on = bool(on)
         self._apply_visibility()
 
@@ -876,16 +906,16 @@ class Scene:
         """New text for the parameter panel: running data of the frame shown,
         settings, solver work so far. Called on opening and, while it is
         open, with every frame shown."""
-        from .params import format_columns, parameter_sections
+        from .params import layout_columns, parameter_sections
         series, work = self.panel_info() if self.panel_info is not None else (None, None)
-        self.panel.set_text(format_columns(parameter_sections(self.run, series, work, self.frame)),
+        self.panel.set_text(layout_columns(parameter_sections(self.run, series, work, self.frame)),
                             self.plotter.window_size)
 
     # Right-hand buttons, mirroring Play/Save (or Stop) on the left: the
     # outer one at 10 px from the right edge, the inner one 120 px further in
     # (room for the "Overlays" label between them), labels right-aligned to
     # the left of each button.
-    _RIGHT = (("overlays", 10.0, "Overlays", "#ff7f0e"), ("parameters", 130.0, "Parameters", "#9467bd"))
+    _RIGHT = (("overlays", 10.0, "Overlays", buttons.OVERLAYS), ("parameters", 130.0, "Parameters", buttons.PARAMETERS))
     _SIZE = 28
 
     def add_right_buttons(self):
@@ -902,6 +932,7 @@ class Scene:
                 color_on=color, color_off="lightgray")
             label = self.plotter.add_text(text, position=(0, 14), font_size=10, color="black")
             label.GetTextProperty().SetJustificationToRight()
+            buttons.paint(widget, color)
             self.buttons[name] = (widget, label)
             self.add_overlay(label)
         self.place_right_buttons()

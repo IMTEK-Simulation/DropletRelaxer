@@ -279,14 +279,14 @@ def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
     sec = dict(parameter_sections(rec.run, series, {"evaluations": 5100, "iteration": 5100, "elapsed": 10.2,
                                                      "kernels": "numba"}, frame))
     run_rows = dict(sec["Running data"])
-    assert run_rows["frame"] == "1 of 3" and run_rows[f"tip x-coordinate x_tip ({u.LENGTH})"] == "0.5"
+    assert run_rows["frame"] == "1 of 3" and run_rows[f"tip x-coordinate {u.X_TIP} ({u.LENGTH})"] == "0.5"
     assert run_rows[f"volume V ({u.VOLUME})"].startswith(f"{frame.volume:.7g} (target")
     assert f"centre of mass COM ({u.LENGTH})" in run_rows
     assert dict(sec["Setup"])["geometry"].startswith("periodic strip")
     assert dict(sec["Cylinder"])[f"radius R ({u.LENGTH})"] == "30"
     q = dict(sec["Quasi-static stepping"])
-    assert q[f"step dx_tip ({u.LENGTH})"] == "0.5 (4 steps)"
-    assert q[f"tol. force balance ({u.FORCE})"].startswith("1e-05 x")
+    assert q[f"step {u.DX_TIP} ({u.LENGTH})"] == "0.5 (4 steps)"
+    assert q[f"tol. force balance ({u.FORCE})"].startswith(f"1e-05 × {u.F_SCALE} = ")
     assert dict(sec["Substrate"])[f"[0] wave {u.LAMBDA} ({u.LENGTH}), dir. ({u.ANGLE})"] == f"5, 90, {u.DELTA} +0.05234"
     assert dict(sec["Other non-default settings"])["output.every"] == "77"
     work = dict(sec["Solver work"])
@@ -294,6 +294,7 @@ def test_the_parameter_overview_lists_setup_pattern_extras_and_work():
     assert work["iterations per step (-)"] == "mean 2500, median 2500, max 3000"
     assert work["time per iteration (ms)"] == "2.00" and work["kernels"] == "numba"
     cols = format_columns(parameter_sections(rec.run, series), n_columns=2)
-    assert len(cols) == 2 and "SETUP" in cols[0] and "SOLVER WORK" in cols[1]
+    assert len(cols) == 2 and "RUNNING DATA" in cols[0] and "SOLVER WORK" in cols[1]
+    assert f"{u.THETA}_c" in "".join(cols) and "$" not in "".join(cols)     # plain text without MathText
     n0, n1 = (len(c.splitlines()) for c in cols)
     assert abs(n0 - n1) < 12                                 # roughly balanced

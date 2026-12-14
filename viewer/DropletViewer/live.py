@@ -15,6 +15,7 @@ import time
 from DropletRelaxer.console import format_duration
 from DropletRelaxer.io.frame import NullSink
 
+from . import buttons
 from .config import ViewerConfig
 from .history import Series, make_history_slider, series_from_file
 from .scene import ProgressBar, Scene
@@ -56,7 +57,8 @@ class LiveWindow(NullSink):
         plotter = scene.plotter
         self._stop_button = plotter.add_checkbox_button_widget(
             self._stop_pressed, value=False, position=(10.0, 10.0), size=28,
-            color_on="#d62728", color_off="lightgray")
+            color_on=buttons.STOP, color_off="lightgray")
+        buttons.paint(self._stop_button, buttons.STOP)
         self._stop_text = plotter.add_text("Stop", position=(44, 14), font_size=10, color="black")
         scene.add_overlay(self.bar.bg[0], self.bar.fg[0], self.bar.txt, self._stop_button, self._stop_text)
         self.last_iteration = 0

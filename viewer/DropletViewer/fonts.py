@@ -33,6 +33,49 @@ SIGMA, EPS, THETA, GAMMA = _g("σ", "sigma"), _g("ε", "eps"), _g("θ", "theta")
 LAMBDA, DELTA, ETA, ALPHA = _g("λ", "lambda"), _g("δ", "delta"), _g("η", "eta"), _g("α", "alpha")
 KAPPA, ARROW, POW6 = _g("κ", "kappa"), _g("→", "->"), _g("⁶", "^6")
 
+# Subscripts: matplotlib's MathText ("$x_\\mathrm{tip}$"), which VTK renders
+# in text actors and chart titles through vtkRenderingMatplotlib (in the
+# same DejaVu Sans); without it "x_tip".
+try:
+    import vtkmodules.vtkRenderingMatplotlib  # noqa: F401  (registers the MathText renderer)
+    MATHTEXT = UNICODE
+except ImportError:
+    MATHTEXT = False
+
+
+def sub(symbol, index, tex=None):
+    """`symbol` with the subscript `index` (text, upright); `tex`: the
+    symbol in TeX notation (e.g. r"\\theta") for MathText."""
+    if MATHTEXT:
+        return f"${tex or symbol}_\\mathrm{{{index}}}$"
+    return f"{symbol}_{index}"
+
+
+_TEX = {r"\gamma": "γ", r"\theta": "θ"}
+
+
+def plain(text):
+    """`text` without MathText markup ("x_tip", "γ V_0^2/3"), about as long
+    as it is drawn."""
+    import re
+    text = re.sub(r"\\mathrm\{([^}]*)\}", r"\1", text)
+    for tex, letter in _TEX.items():
+        text = text.replace(tex, letter)
+    return text.replace("$", "").replace("{", "").replace("}", "")
+
+
+X_TIP, F_CAP, DX_TIP = sub("x", "tip"), sub("F", "cap"), sub("dx", "tip")
+GAMMA_LV = sub(GAMMA, "lv", r"\gamma")
+THETA_EFF, THETA_C = sub(THETA, "eff", r"\theta"), sub(THETA, "c", r"\theta")
+# |H|: a plain "|" breaks VTK's layout of multi-line text
+ABS_H = r"$\vert H\vert$" if MATHTEXT else "∣H∣"
+THETA_Y, V_0, L_Y = sub(THETA, "Y", r"\theta"), sub("V", "0"), sub("L", "y")
+# the scales of the quasi-static tolerances: gamma V0^(2/3), gamma V0^(1/3), V0^(1/3)
+if MATHTEXT:
+    E_SCALE, F_SCALE, L_SCALE = r"$\gamma V_0^{2/3}$", r"$\gamma V_0^{1/3}$", r"$V_0^{1/3}$"
+else:
+    E_SCALE, F_SCALE, L_SCALE = f"{GAMMA} V0^2/3", f"{GAMMA} V0^1/3", "V0^1/3"
+
 # Lennard-Jones units ("²", "³" and "°" exist in every font)
 LENGTH, AREA, VOLUME = SIGMA, SIGMA + "²", SIGMA + "³"
 ENERGY, FORCE, TENSION = EPS, f"{EPS}/{SIGMA}", f"{EPS}/{SIGMA}²"

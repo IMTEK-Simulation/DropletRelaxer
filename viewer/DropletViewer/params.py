@@ -54,13 +54,13 @@ def running_data(run, frame, series=None):
     rows = [("frame", f"{f.index + 1}" + (f" of {len(series)}" if series is not None and len(series) else "")),
             (_u("iteration", "n", u.NONE), f"{f.iteration}")]
     if quasi:
-        rows.append((_u("tip x-coordinate", "x_tip", u.LENGTH), f"{f.x:.6g}"))
+        rows.append((_u("tip x-coordinate", u.X_TIP, u.LENGTH), f"{f.x:.6g}"))
         if f.step_iters >= 0:
             rows.append((_u("iterations of this step", "", u.NONE),
                          f"{f.step_iters}" + ("" if f.converged else "  NOT CONVERGED")))
     rows.append((_u("surface free energy", "W", u.ENERGY), f"{f.energy:.8g}"))
     if f.sphere_center is not None:
-        rows.append((_u("capillary force", "F_cap", u.FORCE), _vec(f.force)))
+        rows.append((_u("capillary force", u.F_CAP, u.FORCE), _vec(f.force)))
     dev = f.volume - run.V0
     rows.append((_u("volume", "V", u.VOLUME),
                  f"{f.volume:.7g} (target {run.V0:.7g}, {100.0 * dev / run.V0:+.3f} %)"))
@@ -95,10 +95,10 @@ def parameter_sections(run, series=None, work=None, frame=None):
 
     setup = [("geometry", "periodic strip (2D ridge)" if strip else "droplet")]
     if strip:
-        setup.append((_u("cell width", "W", u.LENGTH), _fmt(m.strip_width)))
-    setup += [(_u("volume" + (" per cell" if strip else ""), "V0", u.VOLUME), f"{run.V0:.6g}"),
-              (_u("surface tension", f"{u.GAMMA}_lv", u.TENSION), _fmt(s.gamma_lv)),
-              (_u("Young contact angle", f"{u.THETA}_Y", u.ANGLE), f"{s.contact_angle_deg:g}")]
+        setup.append((_u("cell width", u.L_Y, u.LENGTH), _fmt(m.strip_width)))
+    setup += [(_u("volume" + (" per cell" if strip else ""), u.V_0, u.VOLUME), f"{run.V0:.6g}"),
+              (_u("surface tension", u.GAMMA_LV, u.TENSION), _fmt(s.gamma_lv)),
+              (_u("Young contact angle", u.THETA_Y, u.ANGLE), f"{s.contact_angle_deg:g}")]
     if run.mesh_scale != 1.0:
         setup.append((_u("mesh length scale", "", u.NONE), f"{run.mesh_scale:.6g}"))
     take("mesh", "geometry", "strip_width", "target_volume")
@@ -124,7 +124,7 @@ def parameter_sections(run, series=None, work=None, frame=None):
         ob = [("body", "cylinder, axis along y" if strip else "sphere"),
               (_u("radius", "R", u.LENGTH), _fmt(o.radius)),
               (_u("path of the centre", "", u.LENGTH), f"{_fmt(o.center_start)} {u.ARROW} {_fmt(o.center_end)}"),
-              (_u("wetting angle", f"{u.THETA}_c", u.ANGLE),
+              (_u("wetting angle", u.THETA_C, u.ANGLE),
                f"{o.wetting_contact_angle_deg:g}" if o.wetting_enabled else "off")]
         take("obstacle", "enabled", "radius", "center_start", "center_end", "wetting_enabled",
              "wetting_contact_angle_deg")
@@ -134,14 +134,14 @@ def parameter_sections(run, series=None, work=None, frame=None):
             n = int(math.ceil(path_length(o) / q.step - 1e-9)) if q.step > 0 else 0
             L = run.V0 ** (1.0 / 3.0)
             e_scale, f_scale = s.gamma_lv * L * L, s.gamma_lv * L
-            qs = [(_u("step", "dx_tip", u.LENGTH), f"{q.step:g} ({n} steps{', adaptive' if q.adaptive else ''})"),
+            qs = [(_u("step", u.DX_TIP, u.LENGTH), f"{q.step:g} ({n} steps{', adaptive' if q.adaptive else ''})"),
                   (_u("tol. energy change", "", u.ENERGY),
-                   f"{q.tol_energy:g} x {u.GAMMA}V0^2/3 = {q.tol_energy * e_scale:.3g}"),
+                   f"{q.tol_energy:g} × {u.E_SCALE} = {q.tol_energy * e_scale:.3g}"),
                   (_u("tol. force change", "", u.FORCE),
-                   f"{q.tol_force:g} x {u.GAMMA}V0^1/3 = {q.tol_force * f_scale:.3g}"),
-                  (_u("tol. vertex move", "", u.LENGTH), f"{q.tol_step:g} x V0^1/3 = {q.tol_step * L:.3g}"),
+                   f"{q.tol_force:g} × {u.F_SCALE} = {q.tol_force * f_scale:.3g}"),
+                  (_u("tol. vertex move", "", u.LENGTH), f"{q.tol_step:g} × {u.L_SCALE} = {q.tol_step * L:.3g}"),
                   (_u("tol. force balance", "", u.FORCE),
-                   f"{q.tol_balance:g} x {u.GAMMA}V0^1/3 = {q.tol_balance * f_scale:.3g}" if q.tol_balance > 0
+                   f"{q.tol_balance:g} × {u.F_SCALE} = {q.tol_balance * f_scale:.3g}" if q.tol_balance > 0
                    else "off"),
                   (_u("iterations per step", "", u.NONE), f"{q.min_iter_per_step} .. {q.max_iter_per_step}")]
             take("quasi", "enabled", "step", "adaptive", "tol_energy", "tol_force", "tol_step", "tol_balance",
@@ -241,18 +241,19 @@ def solver_work(run, series=None, work=None):
     return rows
 
 
-def format_columns(sections, n_columns=2, label_width=33):
-    """The sections as `n_columns` strings of lines, split between sections
-    so that the columns are about equally long."""
+def layout_columns(sections, n_columns=2):
+    """The sections split into `n_columns` columns of about equal length
+    (between sections): per column a list of rows (kind, label, value),
+    kind "title" (section title, label only), "row" or "gap" (empty line)."""
     blocks = []
     for title, rows in sections:
-        lines = [title.upper()]
+        b = [("title", title.upper(), "")]
         for label, value in rows:
             value = str(value)
-            if len(value) > MAX_VALUE:
+            if len(u.plain(value)) > MAX_VALUE:
                 value = value[:MAX_VALUE - 3] + "..."
-            lines.append(f"  {label:<{label_width}} {value}")
-        blocks.append(lines + [""])
+            b.append(("row", label, value))
+        blocks.append(b + [("gap", "", "")])
     target = sum(len(b) for b in blocks) / n_columns
     cols, cur = [], []
     for b in blocks:
@@ -262,4 +263,20 @@ def format_columns(sections, n_columns=2, label_width=33):
             cur = []
         cur.extend(b)
     cols.append(cur)
-    return ["\n".join(c).rstrip() for c in cols]
+    for c in cols:
+        while c and c[-1][0] == "gap":
+            c.pop()
+    return cols
+
+
+def format_columns(sections, n_columns=2, label_width=33):
+    """layout_columns as plain text, one string per column (MathText markup
+    removed), e.g. for a terminal or a test."""
+    out = []
+    for col in layout_columns(sections, n_columns):
+        lines = []
+        for kind, label, value in col:
+            label, value = u.plain(label), u.plain(value)
+            lines.append(label if kind == "title" else f"  {label:<{label_width}} {value}" if kind == "row" else "")
+        out.append("\n".join(lines))
+    return out
