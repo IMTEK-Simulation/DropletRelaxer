@@ -501,6 +501,14 @@ class OutputConfig:
     """Overwrite the restart checkpoint in the output file every this many
     iterations (and at the end of the run). 0 = only at the end."""
 
+    substrate_max_nodes: int = 1_000_000
+    """Next to every run file, `<run>.substrate.dat` holds the wettability of the
+    substrate (roughness and defects) on a grid, see substrate_map.py: input for
+    other programs and for roughness.mode = "file". This is the largest number
+    of grid nodes (about 24 bytes each) used to resolve the defects; a random
+    field is always written on its own grid, which can be larger. 0 = do not
+    write the file (it is always written with roughness.mode = "file")."""
+
 
 @dataclass
 class DefectConfig:
@@ -571,7 +579,14 @@ class RoughnessConfig:
     "topography": Gaussian height field h(x, y); local Wenzel factor
       r = sqrt(1 + |grad h|^2), kappa_eff = clip(r * cos(theta_Y), -1, 1).
       NO effect at theta_Y = 90 deg (SolverConfig.contact_angle_deg).
-    "chemical":   kappa = cos(theta_Y) + delta_kappa, Gaussian delta_kappa."""
+    "chemical":   kappa = cos(theta_Y) + delta_kappa, Gaussian delta_kappa.
+    "file":       delta_kappa from the substrate map `file`. It is the complete
+      substrate (roughness and defects), so [[defects]] must be empty; the
+      amplitude and spectrum settings below are not used."""
+    file: Optional[str] = None
+    """mode = "file": the substrate map to read (substrate_map.py), e.g. the
+    `<run>.substrate.dat` of another run; relative to the working directory. The
+    contact angle, the geometry and, on the strip, strip_width must match."""
     seed: int = 0
     """Random seed (fixed -> reproducible realisation; vary it for statistics)."""
 
@@ -886,6 +901,12 @@ def check_choices(cfg):
         if cfg.mesh.strip_line_len > 0 and cfg.mesh.remesh_enabled:
             raise ConfigError("mesh.strip_line_len > 0 (fine contact lines) needs mesh.remesh_enabled = false: "
                               "remeshing would coarsen the fine zone again")
+    if cfg.roughness.enabled and cfg.roughness.mode == "file":
+        if not cfg.roughness.file:
+            raise ConfigError("roughness.mode = 'file' needs roughness.file, the substrate map to read")
+        if cfg.defects:
+            raise ConfigError("roughness.mode = 'file': the substrate map is the complete substrate and may "
+                              "already contain the defects; remove the [[defects]] tables")
     for k, d in enumerate(cfg.defects):
         if d.shape not in DEFECT_SHAPES:
             raise ConfigError(f"defects[{k}].shape = {d.shape!r}: choose one of "

@@ -7,12 +7,14 @@ SWMR mode and `refresh()` picks up frames appended by a running solver.
 """
 
 import json
+import os
 import tomllib
 
 import h5py
 import numpy as np
 
 from ..config import ConfigError, apply_volume_scale, loads, parse_override
+from ..substrate_map import map_path
 from .frame import Frame, RunInfo, readonly
 from .schema import FIELD_ARRAYS, FORMAT_VERSION, GROUP, POLYGONS, RAGGED
 
@@ -130,6 +132,10 @@ class RunFile:
             # earlier (handed) strip mesh, whose triangulation also sets the
             # volume scale; a restart must rebuild the same
             cfg.mesh.strip_symmetric = False
+        own = map_path(self.path)
+        if cfg.roughness.enabled and cfg.roughness.mode == "file" and os.path.exists(own):
+            # the copy next to the run file: the original may have moved or changed
+            cfg.roughness.file = own
         return cfg, table
 
     def run_info(self):

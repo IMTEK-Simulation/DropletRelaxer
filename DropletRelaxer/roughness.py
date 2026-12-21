@@ -22,6 +22,9 @@ Two ways to make kappa(x, y) random (RoughnessConfig.mode):
                 (equivalently the surface-energy difference gamma_sv-gamma_sl
                 fluctuates by gamma_lv * delta_kappa).
 
+  "file"        delta_kappa is read from a substrate map (substrate_map.py), as it
+                is written next to every run file: roughness and defects together.
+
 Only the DIFFERENCE to the homogeneous wall, delta_kappa = kappa_eff - kappa_Y,
 is added here (the homogeneous part stays in the base triangles / wall term):
 
@@ -62,7 +65,7 @@ class RoughnessField:
         self.cfg = cfg
         self.kappa0 = kappa0
         self.q_L, self.q_c, self.L, self.N = q_L, q_c, L, N
-        self.dx = L / N
+        self.dx = self.dy = L / N
         self.x0 = -0.5 * L
         self.period_y = period_y
         if period_y is None:
@@ -73,7 +76,10 @@ class RoughnessField:
         self.kappa_eff = kappa_eff      # (N, N), for plotting
         self.info = info
         # periodic wrap to N+1 nodes: array index [j (y), i (x)]
-        d = np.pad(dkappa, ((0, 1), (0, 1)), mode="wrap")
+        self._set_nodes(np.pad(dkappa, ((0, 1), (0, 1)), mode="wrap"))
+
+    def _set_nodes(self, d):
+        """Node values d[j, i] (last row and column included) and their potential."""
         self._d = d
         F = np.zeros_like(d)
         F[:, 1:] = np.cumsum(0.5 * self.dx * (d[:, :-1] + d[:, 1:]), axis=1)
@@ -83,7 +89,7 @@ class RoughnessField:
     # ------------------------------------------------------------------ eval
     def _locate(self, x, y):
         u = (x - self.x0) / self.dx
-        v = (y - self.y0) / self.dx
+        v = (y - self.y0) / self.dy
         outside = (u < 0) | (u > self.N) | (v < 0) | (v > self.Ny)
         if outside.any() and not self._warned_outside:
             warnings.warn("roughness: contact line left the field box "
@@ -125,7 +131,7 @@ class RoughnessField:
         e = np.roll(P, -1, axis=0) - P
         n = len(P)
         ua, ub = (a[:, 0] - self.x0) / self.dx, (a[:, 0] + e[:, 0] - self.x0) / self.dx
-        va, vb = (a[:, 1] - self.y0) / self.dx, (a[:, 1] + e[:, 1] - self.y0) / self.dx
+        va, vb = (a[:, 1] - self.y0) / self.dy, (a[:, 1] + e[:, 1] - self.y0) / self.dy
 
         def crossings(c0, c1):
             lo, hi = np.minimum(c0, c1), np.maximum(c0, c1)
@@ -158,6 +164,7 @@ class RoughnessField:
                 float(self.x0),
                 float(self.y0),
                 float(self.dx),
+                float(self.dy),
                 int(self.N),
                 int(self.Ny),
                 self._d,
@@ -223,6 +230,12 @@ class RoughnessField:
         return E, np.abs(grad).max()
 
     # ------------------------------------------------------------------ helpers
+    def display_grid(self):
+        """(kappa_eff[j, i], x0, y0, d) with square cells d, thinned to about 512
+        cells in x (for the run file; drawing only)."""
+        stride = max(1, -(-self.N // 512))
+        return np.asarray(self.kappa_eff)[::stride, ::stride], float(self.x0), float(self.y0), float(self.dx * stride)
+
     def check_resolution(self, verts, loop, skip_longest=0):
         """Message on the contact-line resolution (warns if lambda_c < 2 l).
         `skip_longest`: leave out that many longest edges (the seam segments
@@ -280,6 +293,9 @@ def make_roughness_field(cfg, edge_length: float, kappa0: float, period_y=None) 
                   0 <= y <= W and is periodic in y with period W (its FFT
                   grid has W as its y-length), box_size wide in x.
     """
+    if cfg.mode == "file":
+        from .substrate_map import load_field
+        return load_field(cfg, kappa0, period_y)
     L = float(cfg.box_size)
     q_L = 2.0 * math.pi / L
     q_c = float(cfg.q_cutoff) if cfg.q_cutoff else 2.0 * math.pi / (cfg.wavelengths_per_edge * edge_length)
@@ -345,7 +361,7 @@ def make_roughness_field(cfg, edge_length: float, kappa0: float, period_y=None) 
         kappa_eff = np.clip(raw, -1.0, 1.0)
         info.update(rms_primary=float(primary.std()), clipped=float(np.mean(raw != kappa_eff)))
     else:
-        raise ValueError("RoughnessConfig.mode must be 'topography' or 'chemical'")
+        raise ValueError("RoughnessConfig.mode must be 'topography', 'chemical' or 'file'")
 
     dkappa = kappa_eff - kappa0
     return RoughnessField(cfg, kappa0, q_L, q_c, L, N, primary, dkappa, kappa_eff, info, period_y=period_y, Ny=Ny)

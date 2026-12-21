@@ -610,7 +610,7 @@ def sphere_wetting_gradient_kernel(angles, colors, idx, n_verts, span, scale):
 
 
 @njit(cache=True, fastmath=False)
-def roughness_wetted_integral_kernel(verts, loop, x0, y0, dx, Nx, Ny, d_grid, F_grid, gx, gw):
+def roughness_wetted_integral_kernel(verts, loop, x0, y0, dx, dy, Nx, Ny, d_grid, F_grid, gx, gw):
     n = len(loop)
     P = np.empty((n, 2), dtype=np.float64)
     for i in range(n):
@@ -637,8 +637,8 @@ def roughness_wetted_integral_kernel(verts, loop, x0, y0, dx, Nx, Ny, d_grid, F_
         e[m, 1] = P[mn, 1] - P[m, 1]
         ua[m] = (P[m, 0] - x0) / dx
         ub[m] = (P[m, 0] + e[m, 0] - x0) / dx
-        va[m] = (P[m, 1] - y0) / dx
-        vb[m] = (P[m, 1] + e[m, 1] - y0) / dx
+        va[m] = (P[m, 1] - y0) / dy
+        vb[m] = (P[m, 1] + e[m, 1] - y0) / dy
 
         lou = ua[m] if ua[m] < ub[m] else ub[m]
         hiu = ub[m] if ua[m] < ub[m] else ua[m]
@@ -721,7 +721,7 @@ def roughness_wetted_integral_kernel(verts, loop, x0, y0, dx, Nx, Ny, d_grid, F_
                 Y = ay + s * ey
 
                 u = (X - x0) / dx
-                v = (Y - y0) / dx
+                v = (Y - y0) / dy
                 if u < 0.0 or u > Nx or v < 0.0 or v > Ny:
                     outside = True
                 if u < 0.0:

@@ -6,6 +6,7 @@ venv/
 runs/
 *.h5
 *.vtkhdf
+*.substrate.dat
 *.mp4
 *.gif
 docs/_book/

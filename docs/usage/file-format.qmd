@@ -65,3 +65,49 @@ with RunFile("run.vtkhdf") as rf:
     last = rf.frame(-1)             # a Frame: verts, tris, boundary_idx, curvature, ...
     cfg, table = rf.config()        # the scenario as given
 ```
+
+## The substrate map {#sec-substrate-map}
+
+Next to every run file `run.vtkhdf` the solver writes `run.substrate.dat`: the
+complete heterogeneity of the wall, i.e. the random roughness plus all defects,
+as one field
+
+$$
+\delta\kappa(x, y) = \cos\theta(x, y) - \cos\theta_0 ,
+$$
+
+with $\theta_0$ = `solver.contact_angle_deg`. (In `topography` mode it is the
+local Wenzel wettability, not the height.) It is a text file, so that other
+programs, for instance a wall-potential fix in LAMMPS, can work on exactly the
+same substrate. The solver reads it back with
+
+```toml
+[roughness]
+mode = "file"
+file = "run.substrate.dat"      # and no [[defects]]: they are in the map
+```
+
+The contact angle, the geometry and the strip width must match the scenario.
+Such a run keeps its own copy next to its run file; restart and replay use the
+copy. Lengths are those of the scenario ($\sigma$ in an LJ scenario) and need no
+rescaling.
+
+```{python}
+#| echo: false
+#| output: asis
+from DropletRelaxer import substrate_map
+
+print("```text")
+print(substrate_map.__doc__.split("File format", 1)[1].split("\n\n", 1)[1].rstrip())
+print("```\n")
+```
+
+**Resolution.** A random field exists only on its grid, so nothing is lost.
+On the strip a run that reads the map of a rough run repeats it bit for bit.
+Defects are sampled; with 32 cells per wavelength and 16 per transition zone
+the interpolation error is about 0.5 % of the defect's strength. Oblique waves
+of short wavelength and sharp discs in a large box would need many nodes:
+beyond `output.substrate_max_nodes` the grid gets coarser, and a warning gives
+the error. The box is `roughness.box_size` wide in $x$, also without roughness;
+with roughness on the strip it is rounded to whole cells of the size
+$W/N_y$, so read the length from the file.

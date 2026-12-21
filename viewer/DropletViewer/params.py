@@ -5,6 +5,7 @@ panel itself is scene.ParameterPanel)."""
 
 import dataclasses
 import math
+import os
 
 import numpy as np
 
@@ -170,10 +171,12 @@ def parameter_sections(run, series=None, work=None, frame=None):
             sub.append((f"[{k}] {d.shape} r ({u.LENGTH}), {u.THETA} ({u.ANGLE})",
                         f"{d.radius:g} at {_fmt(d.center_xy)}, {d.contact_angle_deg:g}"))
     r = cfg.roughness
-    if r.enabled:
+    if r.enabled and r.mode == "file":
+        sub.append(("substrate map", os.path.basename(r.file or "")))
+    elif r.enabled:
         sub.append((_u("roughness, rms", f"{u.DELTA}{u.KAPPA}", u.NONE),
                     f"{r.rms_kappa:g} ({r.mode}, rms slope {r.rms_slope:g}, seed {r.seed})"))
-    take("roughness", "enabled", "mode", "rms_kappa", "rms_slope", "seed")
+    take("roughness", "enabled", "mode", "file", "rms_kappa", "rms_slope", "seed")
     sections.append(("Substrate", sub or [("pattern", "none (homogeneous)")]))
 
     other = non_default(given_cfg, shown)
