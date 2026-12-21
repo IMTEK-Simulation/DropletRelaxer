@@ -21,6 +21,7 @@ import numpy as np
 from .. import __version__
 from ..config import dumps, to_table
 from ..substrate import base_triangle_mask
+from ..substrate_map import build_map, map_path, substrate_comment, write_map
 from .frame import NullSink
 from .schema import (ARRAYS, CELL_ARRAYS, FIELD_ARRAYS, FORMAT_VERSION, GROUP, POINT_ARRAYS, POLYGONS, RAGGED,
                      TOPOLOGIES, VTKHDF_VERSION, field_values)
@@ -59,7 +60,8 @@ def _truncate(ds, n):
 class H5Writer(NullSink):
     """Writes a run into `path`. `viewer_table`: the scenario's [viewer] table
     (stored with the config). `append=True` continues a run file after a
-    restart: frames and events after the checkpoint are dropped first."""
+    restart: frames and events after the checkpoint are dropped first. The
+    substrate map (substrate_map.py) goes into a text file next to it."""
 
     def __init__(self, path, viewer_table=None, command_line=None, append=False):
         self.path = path
@@ -146,11 +148,10 @@ class H5Writer(NullSink):
         _create(ev, "data", dtype=h5py.string_dtype(), chunk=64, compress=False)
         sub = d.create_group("substrate")
         if rf is not None:
-            stride = max(1, -(-rf.N // 512))
-            k = sub.create_dataset("roughness_kappa_eff", data=np.asarray(rf.kappa_eff)[::stride, ::stride],
-                                   **_COMPRESSION)
-            k.attrs["x0"], k.attrs["dx"] = float(rf.x0), float(rf.dx * stride)
-            k.attrs["y0"] = float(rf.y0)
+            kappa, x0, y0, dx = rf.display_grid()
+            k = sub.create_dataset("roughness_kappa_eff", data=kappa, **_COMPRESSION)
+            k.attrs["x0"], k.attrs["dx"] = x0, dx
+            k.attrs["y0"] = y0
             k.attrs["description"] = ("effective cos(contact angle) kappa_eff(x, y) on the grid "
                                       "x = x0 + i*dx, y = y0 + j*dx (array index [j, i]); on the periodic "
                                       "strip the grid spans one period in y")
@@ -229,8 +230,18 @@ class H5Writer(NullSink):
                 os.remove(self.path)
             self.f = h5py.File(self.path, "w", libver=LIBVER)
             self._create_layout(run)
+        self._write_substrate(run)
         self.f.flush()
         self.f.swmr_mode = True
+
+    def _write_substrate(self, run):
+        """The substrate map next to the run file (substrate_map.py). A restart
+        keeps the file that is there."""
+        cfg, path = run.config, map_path(self.path)
+        from_file = cfg.roughness.enabled and cfg.roughness.mode == "file"     # a restart needs the copy
+        if (cfg.output.substrate_max_nodes <= 0 and not from_file) or (self.append and os.path.exists(path)):
+            return
+        write_map(path, build_map(cfg, run.roughness_field), substrate_comment(cfg, self.path))
 
     def frame(self, fr):
         v, d = self.f["VTKHDF"], self.f[GROUP]

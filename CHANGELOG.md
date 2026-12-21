@@ -192,3 +192,9 @@ bit-identically.
 - Log: wave defects are listed as waves (they were printed as stripes),
   with a note when the contact-line edges are longer than a quarter of the
   wave's period along the line.
+- Substrate map: next to every run file, `<run>.substrate.dat` holds the
+  complete wettability field delta_kappa(x, y) (roughness and defects) on a
+  grid, as text, to be interpolated bilinearly. It is meant as input for other
+  programs (a wall-potential fix in LAMMPS) and can be read back with
+  `roughness.mode = "file"`, `roughness.file = "..."`. Random fields are stored
+  without loss; `output.substrate_max_nodes` limits the grid for defects.
