@@ -457,7 +457,7 @@ class Driver:
         t0 = time.perf_counter()
         last = (start_iter, verts, None, None, None, None) if self.restart is not None else \
             (0, verts, A0, V0, None, None)
-        tris_last, boundary_last, epoch_last = tris, boundary_idx, epoch
+        tris_last, boundary_last, epoch_last, periodic_last = tris, boundary_idx, epoch, self.periodic
         end_kind = None
         converged = False
 
@@ -479,7 +479,7 @@ class Driver:
             )
             start_iter, verts, _, _, _, _ = last
             # topology that belongs to `last` (a remesh below renumbers)
-            tris_last, boundary_last, epoch_last = tris, boundary_idx, epoch
+            tris_last, boundary_last, epoch_last, periodic_last = tris, boundary_idx, epoch, self.periodic
 
             if remesh_kind in ("diverged", "stopped"):
                 end_kind = remesh_kind
@@ -661,6 +661,10 @@ class Driver:
                 }))
 
         elapsed = time.perf_counter() - t0
+        # The final frame and summary belong to `last`, the mesh before a remesh that
+        # the last iteration may have triggered: use its seam pairs. (The restart
+        # checkpoint below holds the new mesh; its pairs are read off that mesh.)
+        self.periodic = periodic_last
         i, verts_final, Af, Vf, c_fin, loop_fin = last
         ran = Af is not None
         if not ran:   # no iteration was run (stopped at once, or a restart with nothing left to do)

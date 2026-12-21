@@ -141,6 +141,45 @@ def test_driver_remeshes_the_strip_under_the_dragged_cylinder_and_restarts(tmp_p
     assert np.array_equal(res["verts"], full["verts"]) and res["energy"] == full["energy"]
 
 
+def test_a_remesh_after_the_last_iteration_leaves_the_final_frame_intact():
+    """The iteration limit falls on a remesh: the final frame still shows the
+    mesh before it and must be evaluated with that mesh's seam pairs."""
+    from DropletRelaxer.driver import Driver
+    from DropletRelaxer.energy import mean_curvature
+    from test_driver import Recorder
+    from test_strip_cylinder import _strip_cfg
+
+    class CkRecorder(Recorder):
+        def checkpoint(self, state):
+            self.last_checkpoint = state
+
+    def run(n, restart=None):
+        cfg = _strip_cfg(center_end=(6.0, 0.0, 40.0))
+        cfg.quasi.enabled, cfg.quasi.step = True, 3.0       # frames only at converged steps, not at remeshes
+        cfg.mesh.strip_n_across, cfg.mesh.remesh_enabled, cfg.mesh.remesh_check_every = 12, True, 50
+        cfg.solver.n_iterations = n
+        rec = CkRecorder()
+        return Driver(cfg, sinks=[rec], restart=restart).run(), rec
+
+    def pairs(verts, tris, boundary_idx):
+        return Periodicity.from_mesh(verts, tris, boundary_idx, 100.0)
+
+    full, rec = run(400)
+    ends = [e.iteration for e in rec.events if e.kind == "remesh" and 50 < e.iteration < 400][:2]
+    assert ends
+    changed = 0
+    for n in ends:
+        res, rec = run(n)
+        f, ck = rec.frames[-1], rec.last_checkpoint
+        assert rec.status.reason == "finished" and f.iteration == n
+        old, new = pairs(f.verts, f.tris, f.boundary_idx), pairs(ck["verts"], ck["tris"], ck["boundary_idx"])
+        changed += not np.array_equal(old.slaves, new.slaves)     # the restart point is the new mesh
+        assert np.array_equal(f.curvature, mean_curvature(f.verts, f.tris, f.boundary_idx, old), equal_nan=True)
+        cont, _ = run(400, restart=ck)
+        assert np.array_equal(cont["verts"], full["verts"]) and cont["energy"] == full["energy"]
+    assert changed
+
+
 def test_seam_collapse_merges_pairs_and_pulls_in_near_vertices():
     v, t, b, p = start()
     L = np.linalg.norm(v[t[:, 1]] - v[t[:, 0]], axis=1).mean()
